@@ -29,9 +29,9 @@ jobs:
         run: if command -v swiftc; then make test-core; fi
   mac:
     name: App and engine (macOS)
-    # Not xcode-27: GitHub often has no such machine to give, and the check then never runs. Only the iOS 27 external
-    # display is left out here; the IPA workflow builds that.
-    runs-on: macos-26
+    # An Intel Mac compiles for iOS as well, and GitHub has them to give: jobs for its arm64 images (xcode-27, macos-26)
+    # were cancelled unstarted for want of a machine. Only the iOS 27 external display is left out with this Xcode.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

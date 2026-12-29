@@ -19,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       image:
-        description: "xcode-27 is the full build. macos-26 is easier to get, and lacks only the external display on iOS 27."
+        description: "xcode-27 is the full build. The others are easier to get, and lack only the external display on iOS 27."
         type: choice
-        options: [xcode-27, macos-26]
+        options: [xcode-27, macos-26, macos-26-intel]
         default: xcode-27
   push:
     tags: ["v*"]
@@ -42,7 +42,7 @@ jobs:
     # Xcode 27 image (arm64, GA since Oct 2026). Plain `xcode-27` is a standard
     # runner, so it's free on public repos; `xcode-27-xlarge` is a paid larger
     # runner. Table: https://github.com/actions/runner-images#available-images
-    runs-on: ${{ inputs.image || (github.ref_type == 'branch' && 'macos-26') || 'xcode-27' }}
+    runs-on: ${{ inputs.image || (github.ref_type == 'branch' && 'macos-26-intel') || 'xcode-27' }}
     timeout-minutes: 120
 
     steps:
