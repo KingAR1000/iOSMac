@@ -6,7 +6,7 @@ the App Store.
 
 | Code | Licence | Where |
 | --- | --- | --- |
-| iOSMac | GPL-2.0-or-later | `core/`, `devices/`, `host/`, `ios/`, `tools/` |
+| Henge, by Leviidev and contributors ([CREDITS](../CREDITS.md)), and iOSMac's changes to it | GPL-2.0-or-later | `core/`, `devices/`, `host/`, `ios/`, `tools/` |
 | Code from Husk | GPL-2.0-or-later | `ios/iOSMac/JIT/`, `IOSMacLog.swift`, `Native/iosmac-ios-jit.*`, `iosmac-brk.S`, `IOSMacJITHelper/` |
 | QEMU's vmapple AES device, as a reference | GPL-2.0-or-later | `devices/aes.c` |
 | QEMU's `tcg-apple-jit.h` | LGPL-2.1-or-later | `ios/iOSMac/Native/` |

@@ -1,8 +1,10 @@
 # iOSMac for iOS
 
+The app is Henge's, by Leviidev, with iOSMac's additions ([CREDITS](../CREDITS.md)).
+
 The iOSMac app on iOSMacVM's engine. Build: `ios/scripts/package_ipa.sh` (writes
 `~/Desktop/iOSMac.ipa`; `--trollstore` writes `iOSMac.tipa`, for TrollStore and
-TrollStore Lite, without the entitlements TrollStore bans). Needs Xcode 27 or later, xcodegen,
+TrollStore Lite, without the entitlements TrollStore bans). Needs Xcode 27 or later (26 works too, without the external display on iOS 27), xcodegen,
 and the prebuilt pieces
 `ios/scripts/fetch_deps.sh` copies from Husk (StikJIT, the pairing library,
 libslirp and glib for iOS). `IOSMAC_ENTITLEMENTS` picks the app's entitlements file
@@ -26,6 +28,9 @@ the packager as an environment variable (`IOSMAC_ENTITLEMENTS=... ios/scripts/pa
   can also be exported from the app, or made on a Mac with
   `tools/export_ios.sh DISK AUX ECID [NAME]` (disk packed with its holes left out,
   see `host/hvsparse.h`), and dropped on iOSMac in Finder or picked in Files.
+- **Logic without iOS** (`iOSMac/Core/`): snapshots, port rules, links, controller mapping,
+  performance profiles and what a report leaves out import only Foundation, so
+  `make test-core` tests them on Linux too.
 - **Boot ROM**: fetched from Apple at install, not shipped (`iOSMac/BootROM.swift`,
   [docs/architecture.md](../docs/architecture.md)).
 - **Display**: iOS has no ParavirtualizedGraphics framework, so iOSMac replays the
