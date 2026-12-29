@@ -25,7 +25,6 @@ on:
         default: xcode-27
   push:
     tags: ["v*"]
-    branches: ["claude/**"] # TRIAL: removed once the build is known to work
 
 permissions:
   contents: read
@@ -42,7 +41,7 @@ jobs:
     # Xcode 27 image (arm64, GA since Oct 2026). Plain `xcode-27` is a standard
     # runner, so it's free on public repos; `xcode-27-xlarge` is a paid larger
     # runner. Table: https://github.com/actions/runner-images#available-images
-    runs-on: ${{ inputs.image || (github.ref_type == 'branch' && 'macos-26-intel') || 'xcode-27' }}
+    runs-on: ${{ inputs.image || 'xcode-27' }}
     timeout-minutes: 120
 
     steps:
