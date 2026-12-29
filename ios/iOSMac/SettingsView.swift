@@ -18,6 +18,12 @@ struct SettingsView: View {
     @AppStorage(DeskAppearance.key) private var appearance = DeskAppearance.system
     @AppStorage(InstantResume.key) private var instantResume = false
     @AppStorage(MacAppsFeature.key) private var macApps = false
+    @AppStorage(PerformanceHUD.key) private var hud = false
+    @AppStorage(GamepadMode.key) private var gamepad = GamepadMode.pointer
+    @State private var report: URL?
+    @State private var reportProblem: String?
+
+    private var profile: PerformanceProfile { PerformanceProfile(.init(hz: refreshRate, wfiSpin: wfiSpin, fastFlush: fastFlush)) }
 
     /// The second footer paragraph: how you click, given the selected input mode.
     private var inputDescription: String {
@@ -103,7 +109,21 @@ struct SettingsView: View {
                     }
                     .listRowBackground(Desk.card)
                 }
+                Section("Game Controller") {
+                    Picker("Works as", selection: $gamepad) {
+                        ForEach(GamepadMode.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("Pointer moves the Mac's pointer with the left stick and scrolls with the right. Game turns the left stick into W A S D and looks around with the right. Changes apply at once.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                .listRowBackground(Desk.card)
                 Section("Performance") {
+                    Picker("Profile", selection: Binding(get: { profile }, set: { EngineTuning.profile = $0 })) {
+                        ForEach(PerformanceProfile.allCases.filter { $0 != .custom || profile == .custom }) { Text($0.title).tag($0) }
+                    }
+                    Text(profile.detail).font(.footnote).foregroundStyle(.secondary)
+                    Toggle("Show performance over the Mac", isOn: $hud)
                     Picker("Mac refresh rate", selection: $refreshRate) {
                         Text("30 Hz").tag(30)
                         Text("60 Hz").tag(60)
@@ -145,8 +165,22 @@ struct SettingsView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .listRowBackground(Desk.card)
-                Section("Log") {
-                    ShareLink(item: IOSMacLog.logFileURL) { Label("Share iosmac.log", systemImage: "square.and.arrow.up") }
+                Section("When Something Goes Wrong") {
+                    NavigationLink { LogView() } label: { Label("Log", systemImage: "text.alignleft") }
+                    if let report {
+                        ShareLink(item: report) { Label("Share the Report", systemImage: "square.and.arrow.up") }
+                    } else {
+                        Button { do { report = try DiagnosticsReport.write() } catch { reportProblem = error.localizedDescription } } label: {
+                            Label("Make a Report", systemImage: "stethoscope")
+                        }
+                    }
+                    if let reportProblem { Text(reportProblem).font(.footnote).foregroundStyle(Desk.bad) }
+                    Text("A report has the log, this \(Device.name)'s model and your settings in one file. Serial numbers, network addresses, email addresses and your Macs' names are taken out, but read it before you post it.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                .listRowBackground(Desk.card)
+                Section {
+                    NavigationLink { AboutView() } label: { Label("About iOSMac", systemImage: "info.circle") }
                 }
                 .listRowBackground(Desk.card)
             }

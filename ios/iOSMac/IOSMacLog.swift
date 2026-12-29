@@ -48,11 +48,18 @@ enum IOSMacLog {
     /// without limit.
     private static let ringLimit = 4000
     private static var ring: [String] = []
+    private static var emitted = 0
     private static let ringLock = NSLock()
 
     static var logFileURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("iosmac.log")
+    }
+
+    /// All that is kept, with the number of the first of them since launch.
+    static func numberedLines() -> (first: Int, lines: [String]) {
+        ringLock.lock(); defer { ringLock.unlock() }
+        return (emitted - ring.count, ring)
     }
 
     static func recentLines(_ n: Int = 400) -> [String] {
@@ -289,7 +296,8 @@ enum IOSMacLog {
     private static func emit(_ line: String, fromStream: Bool) {
         ringLock.lock()
         ring.append(line)
-        if ring.count > ringLimit { ring.removeFirst(ring.count - ringLimit) }
+        emitted += 1
+        if ring.count > ringLimit + 512 { ring.removeFirst(ring.count - ringLimit) } // in batches: each moves the whole array
         ringLock.unlock()
 
         // The C side (iosmac-ios-jit.c, iosmac-display.c) writes to os_log itself as

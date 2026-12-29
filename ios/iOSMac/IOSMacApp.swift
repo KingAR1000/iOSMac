@@ -30,7 +30,10 @@ struct IOSMacApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .onOpenURL { url in IOSMacLog.log("app", "opened with \(url.absoluteString)") } // iosmac:// back from LocalDevVPN
+                .onOpenURL { url in // a bare iosmac:// is LocalDevVPN handing back
+                    IOSMacLog.log("app", "opened with \(url.scheme ?? "?")://\(url.host ?? "")")
+                    if case let .start(name) = DeepLink(url) { Launcher.shared.ask(for: name) }
+                }
         }
     }
 }
@@ -40,6 +43,7 @@ struct RootView: View {
 
     @ObservedObject private var machines = Machines.shared
     @ObservedObject private var jit = JITCoordinator.shared
+    @ObservedObject private var launcher = Launcher.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var running: VirtualMac?
     @State private var tab = Tab.macs
@@ -88,6 +92,12 @@ struct RootView: View {
                 do { try await Task.sleep(nanoseconds: 100_000_000) }
                 catch { return } // going into the background cancels this wait
             }
+        }
+        .task(id: launcher.request) {
+            guard launcher.request != nil, running == nil else { return }
+            guard let mac = await launcher.ready(), running == nil, machines.working == nil, !Installer.shared.busy else { return }
+            tab = .macs
+            running = mac
         }
         .onChange(of: jit.attachGeneration) { _ in JITBootstrap.prewarm() } // the built-in helper attached
         .task { // testing only: IOSMAC_AUTOPILOT

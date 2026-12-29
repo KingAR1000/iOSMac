@@ -16,7 +16,7 @@ import UIKit
 ///   move X Y, click X Y  the pointer to a spot on the Mac's screen (its pixels), and a click there
 ///   pointer            where the pointer is now, into the log
 ///   knob NAME VALUE    a translation knob (core/machine.h)
-///   cpus N             the CPUs setting (1-6) for the next Mac started; it stays, so set it back afterwards
+///   cpus N             the CPUs (1-6) of the Macs started from here on, until iOSMac is closed
 ///   env NAME [VALUE]   set (or unset) an engine environment setting for the next Mac started
 ///   balloon MB         ask the Mac for that much of its memory back (HV_BALLOON set), log what it gave
 ///   snap [NAME]        the Mac's screen (1920x1080) into Documents/NAME.jpg (snap.jpg)
@@ -26,6 +26,9 @@ import UIKit
 /// Each command is written to iosmac.log as it runs, so the log has the timeline.
 enum Autopilot {
     private static let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+
+    /// "cpus N": what every Mac started gets, whatever its own setting is.
+    nonisolated(unsafe) static var cpuOverride: Int?
 
     /// Launched for testing: by environment, or by a one-time file (used up here).
     static let enabled: Bool = {
@@ -120,10 +123,10 @@ enum Autopilot {
             } else {
                 IOSMacLog.log("autopilot", "snap: no screen to read")
             }
-        case "cpus": // "cpus 2": the CPU count the next Mac started gets (the CPUs setting, kept: put it back after a test)
+        case "cpus": // "cpus 2": the CPU count the Macs started from here on get
             if let n = Int(arg), (1...6).contains(n) {
-                UserDefaults.standard.set(n, forKey: "iosmac.cpus")
-                IOSMacLog.log("autopilot", "cpus \(n) for the next start")
+                cpuOverride = n
+                IOSMacLog.log("autopilot", "cpus \(n) for the Macs started from here on")
             } else {
                 IOSMacLog.log("autopilot", "cpus wants 1 to 6")
             }

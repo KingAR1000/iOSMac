@@ -8,10 +8,17 @@ enum Sharing {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Shared", isDirectory: true)
     }
 
+    /// These commands are typed at the Mac's cursor, and it stops there: the person using the Mac presses Return.
+    /// iOSMac can't see what has the keyboard, so it must not submit anything by itself. Opening Terminal for them
+    /// through Spotlight was tried: when Spotlight was slow the text went to a web search, and it could as easily
+    /// have gone to a chat.
     static let setUpCommand = "curl -s http://10.0.2.4/.iosmac/install | sh"
     /// Less background work and drawing in macOS (host/share.c, lighten_script), and back.
     static let lightenCommand = "curl -s http://10.0.2.4/.iosmac/lighten | sh"
     static let unlightenCommand = "curl -s http://10.0.2.4/.iosmac/unlighten | sh"
+
+    /// Gives the space freed inside the Mac back to this device (host/share.c, reclaim_script).
+    static let reclaimCommand = "curl -s http://10.0.2.4/.iosmac/reclaim | sh"
 
     /// Before a Mac starts.
     static func prepare() {
@@ -52,11 +59,4 @@ enum Sharing {
         }
     }
 
-    /// Types the set up command at the Mac's cursor, and stops there: the person using the Mac presses Return.
-    /// iOSMac can't see what has the keyboard, so it must not submit anything by itself. Opening Terminal for them
-    /// through Spotlight was tried: when Spotlight was slow the text went to a web search, and it could as easily
-    /// have gone to a chat.
-    static func typeSetUpCommand() async {
-        await Keys.typeSlowly(setUpCommand)
-    }
 }

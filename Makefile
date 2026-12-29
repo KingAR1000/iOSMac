@@ -157,6 +157,14 @@ $(P)/test_disk: PSRC = host/disk.c host/hvsparse.c
 $(P)/test_net: PSRC = host/net_slirp.c
 $(P)/test_net: PEXTRA = $(SLIRP_CFLAGS)
 $(P)/test_net: PLIBS = $(SLIRP_LIBS)
+# The app's logic that needs no iOS (ios/iOSMac/Core), with whatever Swift there is.
+SWIFTC ?= $(if $(filter Darwin,$(shell uname -s)),xcrun --sdk macosx swiftc,swiftc)
+$(P)/test_core: $(wildcard ios/iOSMac/Core/*.swift) tests/test_core.swift
+	@mkdir -p $(P)
+	$(SWIFTC) -swift-version 5 -parse-as-library $^ -o $@
+test-core: $(P)/test_core
+	$(P)/test_core
+.PHONY: test-core
 test-portable: $(addprefix $(P)/,$(PORTABLE))
 	@for t in $(PORTABLE); do echo "== $$t"; $(P)/$$t || exit 1; done
 .PHONY: test-portable

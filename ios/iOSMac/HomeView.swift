@@ -26,7 +26,7 @@ struct HomeView: View {
                 VStack(spacing: 14) {
                     notices
                     if let mac {
-                        MacHero(mac: mac, jitReady: jitReady, start: { running = mac }, turnOnJIT: { jit.enable() },
+                        MacHero(mac: mac, jitReady: jitReady, start: { if machines.working == nil { running = mac } }, turnOnJIT: { jit.enable() },
                                 jitNote: jitReady ? nil : (JITBootstrap.lastFailure ?? jit.automaticDescription))
                         HStack(spacing: 10) {
                             FactTile(title: "Disk", value: ByteText.string(UInt64(max(mac.bytesUsed, 0))))
@@ -78,12 +78,17 @@ struct HomeView: View {
                 NoticeRow(symbol: "arrow.down.circle.fill", text: "Installing \(installer.machineName)…", trailing: "See")
             }
         }
+        if let working = machines.working {
+            NoticeRow(symbol: "externaldrive.fill", text: "\(working)…")
+        }
         if let name = machines.importing {
             NoticeRow(symbol: "square.and.arrow.down.fill",
                       text: machines.unpacked > 0 ? String(format: "Unpacking %@'s disk… %.0f%%", name, machines.unpacked * 100) : "Bringing in \(name)…")
         }
         if let error = machines.lastError {
-            NoticeRow(symbol: "exclamationmark.triangle.fill", text: error, tint: Desk.bad)
+            Button { machines.lastError = nil } label: {
+                NoticeRow(symbol: "exclamationmark.triangle.fill", text: error, trailing: "OK", tint: Desk.bad)
+            }
         }
     }
 
@@ -160,7 +165,6 @@ private struct MacHero: View {
     let start: () -> Void
     let turnOnJIT: () -> Void
     let jitNote: String?
-    @AppStorage("iosmac.cpus") private var cpus = 4
 
     var body: some View {
         VStack(spacing: 0) {
@@ -180,7 +184,7 @@ private struct MacHero: View {
                     }
                     .padding(.top, 15)
                     .padding(.horizontal, 5)
-                    Text("\(mac.summary) · \(cpus) CPUs")
+                    Text("\(mac.summary) · \(mac.cpuCount) CPU\(mac.cpuCount == 1 ? "" : "s")")
                         .font(.system(size: 15))
                         .foregroundStyle(Desk.dim)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -215,17 +219,8 @@ private struct MacHero: View {
         .deskCard(radius: 30)
     }
 
-    @ViewBuilder private var preview: some View {
-        ZStack {
-            Desk.raised.opacity(0.5)
-            if let image = UIImage(contentsOfFile: MacPreview.file(for: mac).path) {
-                Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Image(systemName: "macwindow.on.rectangle")
-                    .font(.system(size: 46, weight: .light))
-                    .foregroundStyle(Desk.faint)
-            }
-        }
+    private var preview: some View {
+        PreviewImage(file: MacPreview.file(for: mac), symbolSize: 46)
         .aspectRatio(mac.aspect, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Desk.hairline, lineWidth: 0.5))

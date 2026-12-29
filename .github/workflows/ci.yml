@@ -22,9 +22,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install libslirp
-        run: sudo apt-get update -q && sudo apt-get install -y -q libslirp-dev pkg-config
+        run: sudo apt-get update -q && sudo apt-get install -y -q libslirp-dev libglib2.0-dev pkg-config
       - name: C tests, with the address and undefined-behaviour checks
         run: make -j4 test-portable
+      - name: The app's logic (Swift is on the image)
+        run: if command -v swiftc; then make test-core; fi
   mac:
     name: App and engine (macOS)
     runs-on: xcode-27
@@ -36,4 +38,4 @@ jobs:
       - name: Compile the app's Swift and the renderer
         run: bash ios/scripts/check_display.sh
       - name: Swift tests
-        run: make test-jit-advice test-identity
+        run: make test-core test-jit-advice test-identity

@@ -8,7 +8,7 @@ struct MacSettingsView: View {
     @State private var confirmDelete = false
     @State private var movingExport = false
     @State private var askingAboutAccount = false
-    @AppStorage("iosmac.cpus") private var cpus = 4
+    @State private var used: Int64 = 0
 
     init(mac: VirtualMac) { _mac = State(initialValue: mac) }
 
@@ -46,11 +46,11 @@ struct MacSettingsView: View {
                 .deskCard()
 
                 DeskHeading("Processors")
-                Stepper(value: $cpus, in: 1...6) {
+                Stepper(value: Binding(get: { mac.cpuCount }, set: { mac.cpus = $0; save() }), in: VirtualMac.cpuChoices) {
                     HStack {
                         Text("CPUs").font(.system(size: 16))
                         Spacer()
-                        Text("\(cpus)").font(.system(size: 16, weight: .semibold))
+                        Text("\(mac.cpuCount)").font(.system(size: 16, weight: .semibold))
                     }
                 }
                 .padding(.horizontal, 17)
@@ -83,13 +83,15 @@ struct MacSettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
                         ForEach(MacHardwareIdentity.presets) { preset in
-                            let selected = mac.resolvedModelID == preset.modelID && mac.resolvedProductName == preset.productName
+                            let selected = mac.hardwareModelID == preset.modelID && mac.hardwareProductName == preset.productName
                             Button(preset.title) {
                                 mac.hardwareProductName = preset.productName
                                 mac.hardwareModelID = preset.modelID
                                 mac.hardwareBoardID = preset.boardID
                                 mac.hardwareChipName = preset.chipName
-                                mac.hardwareMLB = MacHardwareIdentity.generateMLB(serial: mac.resolvedSerial, boardID: preset.boardID)
+                                if let serial = mac.hardwareSerial, !serial.isEmpty {
+                                    mac.hardwareMLB = MacHardwareIdentity.generateMLB(serial: serial, boardID: preset.boardID)
+                                }
                                 save()
                             }
                             .font(.system(size: 13, weight: .semibold))
@@ -101,32 +103,32 @@ struct MacSettingsView: View {
                     }
 
                     identityField(title: "Model Name", text: Binding(
-                        get: { mac.hardwareProductName ?? MacHardwareIdentity.defaultProductName },
+                        get: { mac.hardwareProductName ?? "" },
                         set: { mac.hardwareProductName = String($0.prefix(23)); save() }), monospaced: false)
 
                     HStack(spacing: 10) {
                         identityField(title: "Model ID", text: Binding(
-                            get: { mac.hardwareModelID ?? MacHardwareIdentity.defaultModelID },
+                            get: { mac.hardwareModelID ?? "" },
                             set: { mac.hardwareModelID = String($0.prefix(13)); save() }), monospaced: true)
                         identityField(title: "Board ID", text: Binding(
-                            get: { mac.hardwareBoardID ?? MacHardwareIdentity.defaultBoardID },
+                            get: { mac.hardwareBoardID ?? "" },
                             set: { mac.hardwareBoardID = String($0.prefix(16)); save() }), monospaced: true)
                     }
 
                     identityField(title: "Processor / Chip", text: Binding(
-                        get: { mac.hardwareChipName ?? MacHardwareIdentity.defaultChipName },
+                        get: { mac.hardwareChipName ?? "" },
                         set: { mac.hardwareChipName = String($0.prefix(31)); save() }), monospaced: false)
 
                     identityField(title: "Serial Number", text: Binding(
-                        get: { mac.hardwareSerial ?? mac.resolvedSerial },
+                        get: { mac.hardwareSerial ?? "" },
                         set: { mac.hardwareSerial = String($0.uppercased().prefix(20)); save() }), monospaced: true)
 
                     identityField(title: "Board Serial (MLB)", text: Binding(
-                        get: { mac.hardwareMLB ?? mac.resolvedMLB },
+                        get: { mac.hardwareMLB ?? "" },
                         set: { mac.hardwareMLB = String($0.uppercased().prefix(24)); save() }), monospaced: true)
 
                     identityField(title: "Ethernet MAC (en0)", text: Binding(
-                        get: { mac.hardwareMacAddress ?? mac.resolvedMacAddress },
+                        get: { mac.hardwareMacAddress ?? "" },
                         set: { mac.hardwareMacAddress = String($0.uppercased().prefix(17)); save() }), monospaced: true)
 
                     HStack {
@@ -148,7 +150,12 @@ struct MacSettingsView: View {
                             .font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.accentLight)
                     }
 
-                    Text("A Mac reports these instead of \"Apple Virtual Machine 1\", and Apple's servers read them as one machine. The ECID is left alone: it is the one the disk was installed under. Changes apply the next time this Mac starts.")
+                    if mac.hasChosenIdentity {
+                        Button("Back to the Engine's Own") { mac.clearHardwareIdentity(); save() }
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.accentLight)
+                    }
+
+                    Text("What is filled in here the Mac reports instead of the engine's own, which it derives from the ECID and stays the same at every start. The ECID is left alone: it is the one the disk was installed under. Changes apply the next time this Mac starts.")
                         .font(.system(size: 13)).foregroundStyle(Desk.dim)
                 }
                 .padding(17)
@@ -209,14 +216,17 @@ struct MacSettingsView: View {
                 DeskHeading("Storage")
                 VStack(spacing: 11) {
                     HStack {
-                        Text("\(ByteText.string(UInt64(max(mac.bytesUsed, 0)))) used").font(.system(size: 16))
+                        Text("\(ByteText.string(max(used, 0))) used").font(.system(size: 16))
                         Spacer()
                         Text("of \(ByteText.string(UInt64(max(mac.diskBytes, 0))))").font(.system(size: 16)).foregroundStyle(Desk.dim)
                     }
-                    DeskBar(fraction: Double(mac.bytesUsed) / Double(max(mac.diskBytes, 1)))
+                    DeskBar(fraction: Double(used) / Double(max(mac.diskBytes, 1)))
                 }
                 .padding(17)
                 .deskCard()
+
+                SnapshotsSection(mac: mac)
+                PortsSection(forwards: Binding(get: { mac.forwards ?? [] }, set: { mac.forwards = $0.isEmpty ? nil : $0; save() }))
 
                 DeskHeading("Manage")
                 manage
@@ -229,6 +239,10 @@ struct MacSettingsView: View {
         .navigationTitle(mac.name)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear(perform: save)
+        .task(id: machines.working) { used = mac.bytesUsed }
+        .onChange(of: machines.all) { all in // a snapshot's macOS may be another
+            if let now = all.first(where: { $0.id == mac.id }), now.osName != mac.osName { mac.osName = now.osName }
+        }
         .sheet(isPresented: $askingAboutAccount) { accountSheet }
         .fileMover(isPresented: $movingExport, file: machines.lastExport) { result in
             switch result {
@@ -242,12 +256,20 @@ struct MacSettingsView: View {
                 dismiss()
             }
         } message: {
-            Text("Its disk is removed from this \(Device.name).")
+            Text("Its disk and its snapshots are removed from this \(Device.name).")
         }
     }
 
     private var manage: some View {
         VStack(spacing: 0) {
+            if let working = machines.working {
+                HStack(spacing: 10) { ProgressView().controlSize(.small); Text("\(working)…").font(.system(size: 15)); Spacer() }.padding(17)
+                divider
+            }
+            if let error = machines.lastError {
+                Text(error).font(.system(size: 14)).foregroundStyle(Desk.bad).frame(maxWidth: .infinity, alignment: .leading).padding(17)
+                divider
+            }
             if let name = machines.exporting {
                 VStack(alignment: .leading, spacing: 9) {
                     Text("Exporting \(name)… keep iOSMac open").font(.system(size: 15))
@@ -256,6 +278,13 @@ struct MacSettingsView: View {
                 .padding(17)
             } else {
                 row("Export", symbol: "square.and.arrow.up", tint: Desk.accentLight) { machines.export(mac) }
+            }
+            divider
+            row("Duplicate", symbol: "plus.square.on.square", tint: Desk.accentLight) { Task { await machines.duplicate(mac) } }
+                .disabled(machines.working != nil)
+            if let link = DeepLink.url(startingMacNamed: mac.name) {
+                divider
+                row("Copy Link That Starts It", symbol: "link", tint: Desk.accentLight) { UIPasteboard.general.url = link }
             }
             if let folder = machines.lastExport {
                 divider
@@ -277,7 +306,7 @@ struct MacSettingsView: View {
     private func identityField(title: String, text: Binding<String>, monospaced: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.system(size: 12)).foregroundStyle(Desk.dim)
-            TextField(title, text: text)
+            TextField(title, text: text, prompt: Text("The engine's own"))
                 .font(.system(size: 15, design: monospaced ? .monospaced : .default))
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
@@ -303,6 +332,7 @@ struct MacSettingsView: View {
     }
 
     private func save() {
+        guard machines.all.contains(where: { $0.id == mac.id }) else { return } // deleted: leaving the page saves too
         if mac.name.isEmpty { mac.name = "Mac" }
         machines.update(mac)
     }

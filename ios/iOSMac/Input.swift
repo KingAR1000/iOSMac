@@ -126,6 +126,7 @@ enum Keys {
     static let left: UInt16 = 105
     static let right: UInt16 = 106
     static let down: UInt16 = 108
+    static let power: UInt16 = 116
     private static let letters: [Character: UInt16] = [
         "q": 16, "w": 17, "e": 18, "r": 19, "t": 20, "y": 21, "u": 22, "i": 23, "o": 24, "p": 25,
         "a": 30, "s": 31, "d": 32, "f": 33, "g": 34, "h": 35, "j": 36, "k": 37, "l": 38,
@@ -147,6 +148,13 @@ enum Keys {
         iosmac_vm_key(code, 1)
         iosmac_vm_key(code, 0)
         if shifted { iosmac_vm_key(shift, 0) }
+    }
+
+    /// Keys held in this order and let go in the other. ⌃, ⌥ and ⌘ tapped before are let go first: they aren't part of it.
+    static func send(_ codes: [UInt16]) {
+        StickyKeys.shared.releaseAll()
+        for code in codes { iosmac_vm_key(code, 1) }
+        for code in codes.reversed() { iosmac_vm_key(code, 0) }
     }
 
     /// A letter (or space) with a modifier held.
@@ -199,17 +207,34 @@ struct ModifierRow: View {
     let hide: () -> Void
     @ObservedObject private var sticky = StickyKeys.shared
 
+    @State private var page = KeyRowPage.modifiers
+
     var body: some View {
         HStack(spacing: 5) {
-            HeldKey(label: "esc", code: Keys.escape)
-            HeldKey(label: "tab", code: Keys.tab)
-            modifier("⌃", Keys.control, "Control")
-            modifier("⌥", Keys.option, "Option")
-            modifier("⌘", Keys.command, "Command")
-            HeldKey(label: "←", code: Keys.left)
-            HeldKey(label: "↑", code: Keys.up)
-            HeldKey(label: "↓", code: Keys.down)
-            HeldKey(label: "→", code: Keys.right)
+            Button {
+                page = page.next
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            } label: {
+                Text("fn")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(page == .modifiers ? Desk.text : Color.white)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(page == .modifiers ? Desk.raised : Desk.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
+            .accessibilityLabel("More keys")
+            if page == .modifiers {
+                HeldKey(label: "esc", code: Keys.escape)
+                HeldKey(label: "tab", code: Keys.tab)
+                modifier("⌃", Keys.control, "Control")
+                modifier("⌥", Keys.option, "Option")
+                modifier("⌘", Keys.command, "Command")
+                HeldKey(label: "←", code: Keys.left)
+                HeldKey(label: "↑", code: Keys.up)
+                HeldKey(label: "↓", code: Keys.down)
+                HeldKey(label: "→", code: Keys.right)
+            } else {
+                ForEach(page.keys) { HeldKey(label: $0.label, code: $0.code) }
+            }
             Button(action: hide) {
                 Image(systemName: "keyboard.chevron.compact.down")
                     .font(.system(size: 13, weight: .semibold))

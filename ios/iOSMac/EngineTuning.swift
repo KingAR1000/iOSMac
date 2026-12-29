@@ -18,6 +18,22 @@ enum EngineTuning {
         "HV_STATS": "10",      // seconds between engine stats lines in the log; 0 = off
     ]
 
+    /// The performance settings as they are, and as a profile sets them.
+    static var profile: PerformanceProfile {
+        get {
+            let d = UserDefaults.standard, hz = d.integer(forKey: refreshKey)
+            return PerformanceProfile(.init(hz: hz == 0 ? 60 : hz, wfiSpin: d.bool(forKey: wfiSpinKey),
+                                            fastFlush: d.object(forKey: fastFlushKey) as? Bool ?? true))
+        }
+        set {
+            guard let v = newValue.values else { return }
+            let d = UserDefaults.standard
+            d.set(v.hz, forKey: refreshKey)
+            d.set(v.wfiSpin, forKey: wfiSpinKey)
+            d.set(v.fastFlush, forKey: fastFlushKey)
+        }
+    }
+
     static func apply() {
         var env = defaults
         let d = UserDefaults.standard

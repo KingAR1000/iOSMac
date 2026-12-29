@@ -10,6 +10,8 @@ final class RangedDownload: NSObject, URLSessionDataDelegate {
     private let progress: (Int64, Int64) -> Void
     private var handle: FileHandle?
     private var have: Int64 = 0
+    /// When progress was last told: data comes in thousands of pieces a second, and each telling redraws the screen.
+    private var told = DispatchTime(uptimeNanoseconds: 0)
     private var total: Int64 = 0
     private var failure: Error?
     private var continuation: CheckedContinuation<Void, Error>?
@@ -123,7 +125,11 @@ final class RangedDownload: NSObject, URLSessionDataDelegate {
         do {
             try h.write(contentsOf: data)
             have += Int64(data.count)
-            progress(have, total)
+            let now = DispatchTime.now()
+            if now.uptimeNanoseconds - told.uptimeNanoseconds > 250_000_000 {
+                told = now
+                progress(have, total)
+            }
         } catch {
             failure = error
             dataTask.cancel()
@@ -132,6 +138,7 @@ final class RangedDownload: NSObject, URLSessionDataDelegate {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if continuation == nil { return } // already finished (416 with a complete file)
+        progress(have, total)
         if let failure { finish(failure); return }
         if let error { finish(error); return }
         if total > 0 && have != total {

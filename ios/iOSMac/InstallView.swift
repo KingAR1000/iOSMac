@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Download macOS (or use a copy already on this device) and install it on a new Mac.
 struct InstallView: View {
@@ -16,6 +17,14 @@ struct InstallView: View {
     @State private var stageSeen = -1
     @State private var confirmDeleteDownload: MacOSRelease?
     @AppStorage("iosmac.cpus") private var cpus = 4
+    @State private var diskGB = 64
+    @State private var choosingImage = false
+    @State private var own = MacOSRelease.own
+    @State private var speed: Double = 0 // bytes a second, of the download
+    @State private var confirmStop = false
+    @State private var deleteStopped = false
+
+    private var releases: [MacOSRelease] { MacOSRelease.all + own }
 
     var body: some View {
         NavigationStack {
@@ -36,6 +45,21 @@ struct InstallView: View {
                 .deskColumn()
             }
             .background(Desk.page)
+            .fileImporter(isPresented: $choosingImage, allowedContentTypes: [UTType(filenameExtension: "ipsw") ?? .data]) { result in
+                if case let .success(url) = result { installer.importImage(url) }
+            }
+            .onChange(of: installer.phase) { phase in
+                if phase != .idle && phase != .downloading { deleteStopped = false } // it was whole before it could be stopped
+                guard deleteStopped, phase == .idle else { return }
+                deleteStopped = false
+                Installer.deleteImage(release)
+            }
+            .onChange(of: installer.importingImage) { busy in
+                guard !busy else { return }
+                let before = Set(own.map(\.id))
+                own = MacOSRelease.own
+                if let new = own.first(where: { !before.contains($0.id) }) { release = new }
+            }
             .navigationTitle(installer.busy ? "Installing" : "Install macOS")
             .task {
                 while !Task.isCancelled { // the region may be claimed after a hand-off to StikDebug
@@ -51,7 +75,7 @@ struct InstallView: View {
     @ViewBuilder private var chooser: some View {
         DeskHeading("Version")
         VStack(spacing: 0) {
-            ForEach(MacOSRelease.all) { r in
+            ForEach(releases) { r in
                 HStack(spacing: 0) {
                     Button { release = r } label: { versionRow(r) }
                         .buttonStyle(.plain)
@@ -73,7 +97,7 @@ struct InstallView: View {
                             Button("Delete Download", role: .destructive) { confirmDeleteDownload = r }
                         }
                     }
-                if r.id != MacOSRelease.all.last?.id { Rectangle().fill(Desk.hairline).frame(height: 0.5) }
+                if r.id != releases.last?.id { Rectangle().fill(Desk.hairline).frame(height: 0.5) }
             }
         }
         .deskCard()
@@ -81,9 +105,26 @@ struct InstallView: View {
         .confirmationDialog("Delete this download?", isPresented: Binding(get: { confirmDeleteDownload != nil }, set: { if !$0 { confirmDeleteDownload = nil } }),
                             titleVisibility: .visible) {
             Button("Delete Download", role: .destructive) {
-                if let r = confirmDeleteDownload { Installer.deleteImage(r) }
+                if let r = confirmDeleteDownload {
+                    Installer.deleteImage(r)
+                    own = MacOSRelease.own
+                    if !releases.contains(release) { release = MacOSRelease.recommended }
+                }
                 refresh += 1
             }
+        }
+
+        Button { choosingImage = true } label: {
+            HStack(spacing: 8) {
+                if installer.importingImage { ProgressView().controlSize(.small) } else { Image(systemName: "folder") }
+                Text(installer.importingImage ? "Copying the restore image…" : "Use a restore image from Files…")
+            }
+            .font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.accentLight)
+        }
+        .disabled(installer.importingImage)
+        .padding(.top, 12)
+        if let problem = installer.importProblem {
+            Text(problem).font(.system(size: 13)).foregroundStyle(Desk.bad).multilineTextAlignment(.center).padding(.top, 6)
         }
 
         DeskHeading("New Mac")
@@ -111,7 +152,32 @@ struct InstallView: View {
                     .padding(.bottom, 10)
             }
             Rectangle().fill(Desk.hairline).frame(height: 0.5)
-            Toggle("Delete the download after", isOn: $deleteAfter)
+            Stepper(value: $cpus, in: VirtualMac.cpuChoices) {
+                HStack {
+                    Text("Processors").font(.system(size: 16))
+                    Spacer()
+                    Text("\(cpus)").font(.system(size: 16, weight: .semibold))
+                }
+            }
+            .padding(.horizontal, 17)
+            .padding(.vertical, 10)
+            Rectangle().fill(Desk.hairline).frame(height: 0.5)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text("Disk").font(.system(size: 16))
+                    Spacer()
+                    Picker("Disk", selection: $diskGB) {
+                        ForEach(Installer.diskChoicesGB, id: \.self) { Text("Up to \($0) GB").tag($0) }
+                    }
+                    .labelsHidden()
+                }
+                Text("It takes only the room macOS uses, and can't be made bigger later.")
+                    .font(.system(size: 13)).foregroundStyle(Desk.dim)
+            }
+            .padding(.horizontal, 17)
+            .padding(.vertical, 8)
+            Rectangle().fill(Desk.hairline).frame(height: 0.5)
+            Toggle(release.id.hasPrefix(RestoreImageName.prefix) ? "Delete the restore image after" : "Delete the download after", isOn: $deleteAfter)
                 .font(.system(size: 16))
                 .padding(.horizontal, 17)
                 .padding(.vertical, 10)
@@ -119,7 +185,7 @@ struct InstallView: View {
         .deskCard()
 
         Button(Installer.haveImage(release) ? "Install" : "Download and Install") {
-            installer.start(release, name: name.isEmpty ? "Mac" : name, ramMB: ramGB * 1024, cpus: cpus, keepImage: !deleteAfter)
+            installer.start(release, name: name.isEmpty ? "Mac" : name, ramMB: ramGB * 1024, cpus: cpus, diskGB: diskGB, keepImage: !deleteAfter)
         }
         .buttonStyle(DeskButtonStyle(enabled: jitReady && !Device.chipTooOld))
         .disabled(!jitReady || Device.chipTooOld)
@@ -187,10 +253,29 @@ struct InstallView: View {
 
     /// From how this step has gone so far; nothing until there is enough to go on.
     private var timeLeft: String? {
+        if case .downloading = installer.phase { // by its speed now: it may have started partway
+            guard speed > 1000, installer.expected > installer.received else { return nil }
+            let left = Int((Double(installer.expected - installer.received) / speed / 60).rounded(.up))
+            let time = left <= 1 ? "about a minute" : left < 90 ? "about \(left) minutes" : "about \((left + 30) / 60) hours"
+            return "\(ByteText.string(Int64(speed))) a second, \(time) left in this step"
+        }
         let elapsed = Date().timeIntervalSince(stageStarted)
         guard stageSeen == stage, fraction > 0.03, fraction < 1, elapsed > 10 else { return nil }
         let minutes = Int((elapsed / fraction * (1 - fraction) / 60).rounded(.up))
         return minutes <= 1 ? "About a minute left in this step" : "About \(minutes) minutes left in this step"
+    }
+
+    /// Bytes a second, evened out over the last ones.
+    private func measureSpeed() async {
+        speed = 0
+        guard case .downloading = installer.phase else { return }
+        var last = installer.received
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            let now = Double(installer.received - last) / 2
+            last = installer.received
+            speed = speed == 0 ? now : speed * 0.7 + now * 0.3
+        }
     }
 
     @ViewBuilder private var progress: some View {
@@ -218,6 +303,7 @@ struct InstallView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .deskCard(radius: 30)
         }
+        .task(id: stage) { await measureSpeed() }
         .onChange(of: stage) { value in
             stageSeen = value
             stageStarted = Date()
@@ -225,6 +311,16 @@ struct InstallView: View {
         .onAppear {
             stageSeen = stage
             stageStarted = Date()
+        }
+
+        if case .downloading = installer.phase {
+            Button("Stop Download") { confirmStop = true }
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.bad)
+                .padding(.top, 14)
+                .confirmationDialog("Stop the download?", isPresented: $confirmStop, titleVisibility: .visible) {
+                    Button("Stop") { installer.stopDownload() }
+                    Button("Stop and Delete It", role: .destructive) { installer.stopDownload(); deleteStopped = true }
+                } message: { Text("What has been downloaded stays, unless you delete it, and the next download goes on from there.") }
         }
 
         DeskHeading("Steps")

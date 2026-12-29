@@ -123,7 +123,7 @@ enum MacHardwareIdentity {
 ///
 /// The identity fields are the ones macOS, its Setup Assistant and Apple's servers read as
 /// one machine: product name, model identifier, board id, chip, serial, board serial (MLB) and
-/// the en0 MAC. Empty means "let the engine derive it from the ECID", which keeps a Mac's
+/// the en0 MAC. Empty (every new Mac) means "let the engine derive it from the ECID", which keeps a Mac's
 /// identity even for one installed before this was a choice.
 struct VirtualMac: Identifiable, Codable, Hashable {
     var id = UUID()
@@ -155,6 +155,18 @@ struct VirtualMac: Identifiable, Codable, Hashable {
     var hardwareMLB: String?
     var hardwareMacAddress: String?
 
+    /// How many processors it gets. Macs made before this was each Mac's own have none: the app's setting.
+    var cpus: Int?
+    /// Ports of this device that lead to the Mac's.
+    var forwards: [PortForward]?
+
+    static let cpuChoices = 1...6
+    var cpuCount: Int {
+        let shared = UserDefaults.standard.integer(forKey: "iosmac.cpus")
+        let n = Autopilot.cpuOverride ?? cpus ?? (shared > 0 ? shared : 4)
+        return min(max(n, Self.cpuChoices.lowerBound), Self.cpuChoices.upperBound)
+    }
+
     var isRetina: Bool { Device.isPad && (retina ?? false) }
     var screen: (width: Int, height: Int) { isRetina ? Device.retinaScreen : (screenWidth ?? 1920, screenHeight ?? 1080) }
     var aspect: CGFloat { CGFloat(screen.width) / CGFloat(screen.height) }
@@ -164,102 +176,49 @@ struct VirtualMac: Identifiable, Codable, Hashable {
     var disk: URL { directory.appendingPathComponent("disk.img") }
     var aux: URL { directory.appendingPathComponent("auxiliary.bin") }
 
-    var resolvedProductName: String {
-        let trimmed = hardwareProductName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !trimmed.isEmpty { return String(trimmed.prefix(23)) }
-        if reportHostIdentity == true { return String(Device.marketingName.prefix(23)) }
-        return MacHardwareIdentity.defaultProductName
-    }
+    /// The board the board serial is made for.
+    var resolvedBoardID: String { Self.chosen(hardwareBoardID, 16) ?? MacHardwareIdentity.defaultBoardID }
 
-    var resolvedModelID: String {
-        let trimmed = hardwareModelID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !trimmed.isEmpty { return String(trimmed.prefix(13)) }
-        if reportHostIdentity == true, reportHostModelID == true {
-            return String(Device.snappedModelIdentifier(forOS: osName).prefix(13))
+    /// Tells the engine what this Mac says it is, for its next boot. Only what was chosen: the engine derives the rest
+    /// from the ECID, which never changes, so macOS meets the same machine at every start.
+    func applyIdentity() {
+        if reportHostIdentity == true {
+            iosmac_vm_set_identity(Device.chipName, Device.marketingName,
+                                  reportHostModelID == true ? Device.snappedModelIdentifier(forOS: osName) : nil)
+        } else {
+            iosmac_vm_set_hardware_identity(Self.chosen(hardwareChipName, 31), Self.chosen(hardwareProductName, 23),
+                                           Self.chosen(hardwareModelID, 13), Self.chosen(hardwareBoardID, 16),
+                                           Self.chosen(hardwareSerial, 20), MacHardwareIdentity.normalizeMacAddress(hardwareMacAddress),
+                                           Self.chosen(hardwareMLB, 24))
         }
-        return MacHardwareIdentity.defaultModelID
     }
 
-    var resolvedBoardID: String {
-        let trimmed = hardwareBoardID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? MacHardwareIdentity.defaultBoardID : String(trimmed.prefix(16))
+    /// What was typed, or nil for nothing.
+    private static func chosen(_ text: String?, _ length: Int) -> String? {
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : String(trimmed.prefix(length))
     }
 
-    var resolvedChipName: String {
-        let trimmed = hardwareChipName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !trimmed.isEmpty { return String(trimmed.prefix(31)) }
-        if reportHostIdentity == true, let hostChip = Device.chipName, !hostChip.isEmpty {
-            return String(hostChip.prefix(31))
-        }
-        return MacHardwareIdentity.defaultChipName
+    var hasChosenIdentity: Bool {
+        [hardwareProductName, hardwareModelID, hardwareBoardID, hardwareChipName, hardwareSerial, hardwareMLB, hardwareMacAddress]
+            .contains { Self.chosen($0, 1) != nil }
     }
 
-    /// The serial the engine is given. Empty until `ensureHardwareIdentity` makes one, so a Mac
-    /// installed before this existed keeps the identity the engine derived from its ECID.
-    var resolvedSerial: String {
-        let trimmed = hardwareSerial?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
-        return trimmed.isEmpty ? MacHardwareIdentity.generateSerial() : String(trimmed.prefix(20))
-    }
-
-    var resolvedMLB: String {
-        let trimmed = hardwareMLB?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
-        return MacHardwareIdentity.isValidMLB(trimmed, serial: resolvedSerial)
-            ? trimmed
-            : MacHardwareIdentity.generateMLB(serial: resolvedSerial, boardID: resolvedBoardID)
-    }
-
-    var resolvedMacAddress: String {
-        MacHardwareIdentity.normalizeMacAddress(hardwareMacAddress) ?? MacHardwareIdentity.generateMacAddress()
+    mutating func clearHardwareIdentity() {
+        hardwareProductName = nil
+        hardwareModelID = nil
+        hardwareBoardID = nil
+        hardwareChipName = nil
+        hardwareSerial = nil
+        hardwareMLB = nil
+        hardwareMacAddress = nil
     }
 
     var formattedECID: String { String(format: "0x%016llX", ecid) }
 
-    /// Fills any identity part that is missing, once, and says whether it wrote anything.
-    @discardableResult
-    mutating func ensureHardwareIdentity() -> Bool {
-        var changed = false
-        if hardwareProductName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
-            hardwareProductName = (reportHostIdentity == true)
-                ? String(Device.marketingName.prefix(23))
-                : MacHardwareIdentity.defaultProductName
-            changed = true
-        }
-        if hardwareModelID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
-            hardwareModelID = (reportHostIdentity == true && reportHostModelID == true)
-                ? String(Device.snappedModelIdentifier(forOS: osName).prefix(13))
-                : MacHardwareIdentity.defaultModelID
-            changed = true
-        }
-        if hardwareBoardID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
-            hardwareBoardID = MacHardwareIdentity.defaultBoardID
-            changed = true
-        }
-        if hardwareChipName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
-            hardwareChipName = (reportHostIdentity == true ? Device.chipName : nil) ?? MacHardwareIdentity.defaultChipName
-            changed = true
-        }
-        if hardwareSerial?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
-            hardwareSerial = MacHardwareIdentity.generateSerial()
-            changed = true
-        }
-        if !MacHardwareIdentity.isValidMLB(hardwareMLB ?? "", serial: resolvedSerial) {
-            hardwareMLB = MacHardwareIdentity.generateMLB(serial: resolvedSerial, boardID: resolvedBoardID)
-            changed = true
-        }
-        if MacHardwareIdentity.normalizeMacAddress(hardwareMacAddress) == nil {
-            hardwareMacAddress = MacHardwareIdentity.generateMacAddress()
-            changed = true
-        }
-        return changed
-    }
-
-    /// A whole new identity for this Mac. The ECID stays unless asked: the disk was installed
+    /// New serial numbers and network address for this Mac. The ECID stays unless asked: the disk was installed
     /// under it, and a new one would give the guest a Mac it has never booted.
     mutating func regenerateHardwareIdentity(resetECID: Bool = false) {
-        if (hardwareProductName ?? "").isEmpty { hardwareProductName = MacHardwareIdentity.defaultProductName }
-        if (hardwareModelID ?? "").isEmpty { hardwareModelID = MacHardwareIdentity.defaultModelID }
-        if (hardwareBoardID ?? "").isEmpty { hardwareBoardID = MacHardwareIdentity.defaultBoardID }
-        if (hardwareChipName ?? "").isEmpty { hardwareChipName = MacHardwareIdentity.defaultChipName }
         let newSerial = MacHardwareIdentity.generateSerial()
         hardwareSerial = newSerial
         hardwareMLB = MacHardwareIdentity.generateMLB(serial: newSerial, boardID: resolvedBoardID)

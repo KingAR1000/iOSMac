@@ -34,6 +34,19 @@ struct MacOSRelease: Identifiable, Hashable {
                      bytes: 24_409 << 20, note: "The newest. Installs and runs on iPhone, but it's the slowest here, and Safari's pages may stay blank."),
     ]
 
+    /// The restore images brought in from Files (Installer.importImage).
+    static var own: [MacOSRelease] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: Installer.imageDirectory, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return files.filter { $0.lastPathComponent.hasPrefix(RestoreImageName.prefix) && $0.pathExtension == "ipsw" }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+            .map { file in
+                let id = file.deletingPathExtension().lastPathComponent
+                let size = Int64((try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+                return MacOSRelease(id: id, name: RestoreImageName.title(String(id.dropFirst(RestoreImageName.prefix.count))), url: file, bytes: size,
+                                    note: "Your own restore image. Only versions Apple still signs for virtual Macs install.", macBytes: 28 << 30)
+            }
+    }
+
     /// Selected in the Install tab when nothing is downloaded yet: the one iOSMac is tested with most.
     static let recommended = all.first { $0.id == "24G90" } ?? all[0]
 }
@@ -61,6 +74,10 @@ final class Installer: NSObject, ObservableObject {
     @Published private(set) var step: Int = 0
     @Published private(set) var stepProgress: Double = 0
     @Published private(set) var machineName = ""
+    /// A restore image on its way in from Files.
+    @Published private(set) var importingImage = false
+    @Published var importProblem: String?
+    private var work: Task<Void, Never>?
 
     /* Background time, so a moment out of the foreground (a notification, iPhone Mirroring reconnecting)
        does not suspend the restore at once; iOS gives about 30 s. */
@@ -102,13 +119,65 @@ final class Installer: NSObject, ObservableObject {
 
     func reset() { if !busy { phase = .idle } }
 
+    /// Stops a download. What has come stays, and the next one goes on from there.
+    func stopDownload() {
+        guard phase == .downloading else { return }
+        IOSMacLog.log("install", "download stopped by the user")
+        work?.cancel()
+    }
+
+    /// Takes in a restore image from Files: a copy that shares its blocks where it can be one, and it stays until deleted.
+    func importImage(_ file: URL) {
+        guard !importingImage else { return }
+        importingImage = true
+        importProblem = nil
+        Task {
+            defer { importingImage = false }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    let scoped = file.startAccessingSecurityScopedResource()
+                    defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+                    let handle = try FileHandle(forReadingFrom: file)
+                    let head = try handle.read(upToCount: 4) ?? Data()
+                    try handle.close()
+                    if let problem = RestoreImageName.problem(file.lastPathComponent, head: head) {
+                        throw NSError(domain: "iOSMac", code: 8, userInfo: [NSLocalizedDescriptionKey: problem])
+                    }
+                    let fm = FileManager.default
+                    try fm.createDirectory(at: Installer.imageDirectory, withIntermediateDirectories: true)
+                    Machines.excludeFromBackup(Installer.imageDirectory)
+                    let id = RestoreImageName.id(file.lastPathComponent)
+                    // Under another name until it is whole.
+                    let part = Installer.imageDirectory.appendingPathComponent("\(id).incoming"), dest = Installer.imageDirectory.appendingPathComponent("\(id).ipsw")
+                    try? fm.removeItem(at: part)
+                    do {
+                        try fm.copyItem(at: file, to: part)
+                        try? fm.removeItem(at: dest)
+                        try fm.moveItem(at: part, to: dest)
+                    } catch {
+                        try? fm.removeItem(at: part)
+                        throw error
+                    }
+                }.value
+                IOSMacLog.log("install", "restore image \(file.lastPathComponent) brought in")
+            } catch {
+                importProblem = error.localizedDescription
+                IOSMacLog.log("install", "restore image \(file.lastPathComponent) not brought in: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// Sizes to choose from for a new Mac's disk. It takes only the room macOS writes to, so big is not wasteful;
+    /// but macOS fills what it is given with caches in time.
+    static let diskChoicesGB = [64, 96, 128, 256, 512]
+
     private func endGrace() {
         guard grace != .invalid else { return }
         UIApplication.shared.endBackgroundTask(grace)
         grace = .invalid
     }
 
-    func start(_ release: MacOSRelease, name: String, ramMB: Int, cpus: Int, keepImage: Bool) {
+    func start(_ release: MacOSRelease, name: String, ramMB: Int, cpus: Int, diskGB: Int, keepImage: Bool) {
         guard !busy else { return }
         phase = .checking
         machineName = name
@@ -116,7 +185,7 @@ final class Installer: NSObject, ObservableObject {
         grace = UIApplication.shared.beginBackgroundTask(withName: "iOSMac install") {
             MainActor.assumeIsolated { Installer.shared.endGrace() }
         }
-        Task {
+        work = Task {
             defer { UIApplication.shared.isIdleTimerDisabled = false; endGrace() }
             var made: VirtualMac?
             do {
@@ -124,8 +193,10 @@ final class Installer: NSObject, ObservableObject {
                 let rom = try await BootROM.file() // before the long download, so a problem shows up at once
                 IOSMacLog.log("install", "boot ROM ready")
                 let ipsw = try await download(release)
+                try Task.checkCancellation() // stopped at the last moment; from here on it can't be
                 phase = .preparing
-                var mac = try prepare(name: name, ramMB: ramMB, rom: rom)
+                var mac = try prepare(name: name, ramMB: ramMB, diskGB: diskGB, rom: rom)
+                mac.cpus = cpus
                 mac.osName = release.name
                 made = mac
                 phase = .installing
@@ -133,6 +204,8 @@ final class Installer: NSObject, ObservableObject {
                 if !keepImage { try? FileManager.default.removeItem(at: ipsw) }
                 IOSMacLog.log("install", "\(name): installed \(release.name)")
                 phase = .done("\(release.name) is installed on \(name). Quit iOSMac (swipe it away) and open it again, then tap Start.")
+            } catch where Task.isCancelled && made == nil {
+                phase = .idle
             } catch {
                 IOSMacLog.log("install", "failed: \(error.localizedDescription)")
                 // A half-installed Mac is no use, and its disk can be many gigabytes. The download stays.
@@ -169,7 +242,10 @@ final class Installer: NSObject, ObservableObject {
         expected = r.bytes
         if received > 0 { IOSMacLog.log("install", "going on with \(r.name)'s download from \(ByteText.string(UInt64(received)))") }
         IOSMacLog.log("install", "downloading \(r.url.absoluteString)")
-        for attempt in 1...20 {
+        var attempt = 0 // since it last got anywhere: a long download may well be interrupted more than 20 times
+        while true {
+            attempt += 1
+            let before = RangedDownload.size(of: part)
             let d = RangedDownload(url: r.url, part: part) { have, total in
                 Task { @MainActor in
                     Installer.shared.received = have
@@ -182,21 +258,20 @@ final class Installer: NSObject, ObservableObject {
                 try FileManager.default.moveItem(at: part, to: dest)
                 return dest
             } catch {
+                if RangedDownload.size(of: part) > before { attempt = 0 }
                 if Task.isCancelled || attempt == 20 { throw error }
                 IOSMacLog.log("install", "download interrupted (\(error.localizedDescription)) at \(ByteText.string(UInt64(RangedDownload.size(of: part)))); going on")
                 try await Task.sleep(nanoseconds: 3_000_000_000)
             }
         }
-        throw message("The download kept failing.")
     }
-
 
     // MARK: The new machine
 
-    private func prepare(name: String, ramMB: Int, rom: URL) throws -> VirtualMac {
+    private func prepare(name: String, ramMB: Int, diskGB: Int, rom: URL) throws -> VirtualMac {
         // A new machine identity, as VZMacMachineIdentifier makes one: a random ECID.
         let ecid = UInt64.random(in: 1 << 40 ..< 1 << 62)
-        var mac = VirtualMac(name: name, ecid: ecid, seed: 0, ramMB: ramMB, diskBytes: 64 << 30)
+        var mac = VirtualMac(name: name, ecid: ecid, seed: 0, ramMB: ramMB, diskBytes: Int64(diskGB) << 30)
         (mac.screenWidth, mac.screenHeight) = Device.fittingScreen
         let fm = FileManager.default
         try fm.createDirectory(at: mac.directory, withIntermediateDirectories: true)
@@ -205,13 +280,12 @@ final class Installer: NSObject, ObservableObject {
         try fm.copyItem(at: rom, to: mac.rom)
         guard fm.createFile(atPath: mac.disk.path, contents: nil) else { throw message("Cannot create the disk.") }
         let h = try FileHandle(forWritingTo: mac.disk)
-        try h.truncate(atOffset: UInt64(64) << 30) // sparse: blocks are only used as macOS writes them
+        try h.truncate(atOffset: UInt64(mac.diskBytes)) // sparse: blocks are only used as macOS writes them
         try h.close()
         guard iosmac_make_aux(mac.aux.path) == 0 else { throw message("Cannot create the auxiliary storage.") }
         let info: [String: Any] = ["name": name, "ecid": ecid, "seed": 0, "ramMB": ramMB]
         try JSONSerialization.data(withJSONObject: info).write(to: mac.directory.appendingPathComponent("machine.json"))
-        mac.diskBytes = 64 << 30
-        IOSMacLog.log("install", "new machine \(name): ECID \(ecid), 64 GB disk")
+        IOSMacLog.log("install", "new machine \(name): ECID \(ecid), \(diskGB) GB disk")
         return mac
     }
 

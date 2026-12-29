@@ -12,21 +12,13 @@ struct SessionView: View {
     @State private var error: String?
     @State private var state: Int32 = 0
     @State private var bootAttempt = 0
-    @State private var cpusOn: Int32 = 0
+    @State private var stats = SessionStats() // not observed here: only what shows the numbers is redrawn with them
     @State private var userCode = false
-    @State private var blocksPerSecond: Double = 0
-    @State private var framesOut: UInt64 = 0
-    @State private var framesIn: UInt64 = 0
-    @State private var log: [String] = []
-    @State private var started = Date()
-    @State private var thermalState = ProcessInfo.processInfo.thermalState
     @State private var bootRAM: UInt64 = 0 /* what the Mac was started with, which a save is for */
-    @AppStorage("iosmac.cpus") private var cpus = 4
-    @AppStorage("iosmac.matchScreenColors") private var matchScreenColors = true
-    @AppStorage("iosmac.display.brightness") private var screenBrightness = 1.0
-    @AppStorage("iosmac.cursor.scale") private var cursorScale = Device.isPad ? 1 : 3
-    @AppStorage("iosmac.cursor.sharp") private var sharpCursor = true
-    @AppStorage(HardwareMouse.scrollSpeedKey) private var scrollSpeed = 0.3
+    @State private var bootCPUs = 0
+    @AppStorage(PerformanceHUD.key) private var hud = false
+    @State private var note: String? // said over the Mac's screen for a few seconds
+    @State private var noteEnds: Task<Void, Never>?
 
     @State private var typing = false
     @State private var zoomed = false
@@ -45,7 +37,6 @@ struct SessionView: View {
     @State private var zoomCentre = CGPoint(x: 0.5, y: 0.5) // where the zoomed view is, 0...1 of the Mac's screen
     @State private var map: UIImage?
     @State private var zoomFollowing: Task<Void, Never>?
-    @State private var helperRunning = false
     @State private var shown = CGSize(width: 0.5, height: 0.5) // how much of the Mac's screen the zoomed view shows
     @Environment(\.scenePhase) private var scenePhase
 
@@ -120,7 +111,24 @@ struct SessionView: View {
                             .transition(.opacity)
                             .allowsHitTesting(false)
                     }
-                    if showWallpaperTip && !showRevealHint && !pointerRefused {
+                    if hud {
+                        PerformanceHUD(stats: stats)
+                            .position(x: layout.fillsPhone ? layout.insets.leading + 110 : layout.screen.midX,
+                                      y: layout.fillsPhone ? layout.touch.height - max(layout.insets.bottom, 12) - 14 : layout.screen.maxY - 18)
+                    }
+                    if let note {
+                        Text(note)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: min(full.width - 40, 520))
+                            .padding(.horizontal, 18).padding(.vertical, 12)
+                            .deskGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            .position(x: full.width / 2, y: insets.top + 56)
+                            .transition(.opacity)
+                            .allowsHitTesting(false)
+                    }
+                    if showWallpaperTip && note == nil && !showRevealHint && !pointerRefused {
                         Label("For more speed, give this Mac a still wallpaper and set its screen saver to Never in System Settings.", systemImage: "speedometer")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.white)
@@ -149,6 +157,7 @@ struct SessionView: View {
             .animation(.easeInOut(duration: 0.25), value: controlsHidden)
             .animation(.easeInOut(duration: 0.25), value: showRevealHint)
             .animation(.easeInOut(duration: 0.25), value: showWallpaperTip)
+            .animation(.easeInOut(duration: 0.25), value: note)
             .onReceive(NotificationCenter.default.publisher(for: UIPointerLockState.didChangeNotification)) { _ in
                 pointerRefused = PointerLock.refused
             }
@@ -164,11 +173,15 @@ struct SessionView: View {
         }
         .statusBarHidden(zoomed || Device.isPad)
         .persistentSystemOverlays(.hidden)
-        .sheet(isPresented: $showDetails) { details }
+        .sheet(isPresented: $showDetails) { SessionDetails(mac: mac, phase: phase, stats: stats, type: typeCommand) }
         .confirmationDialog("Shut down \(mac.name)?", isPresented: $confirmStop, titleVisibility: .visible) {
-            Button("Shut Down", role: .destructive) { finish() }
+            Button("Ask macOS to Shut Down") {
+                Keys.send([Keys.control, Keys.option, Keys.command, Keys.power])
+                say("macOS closes its apps and shuts down. If it doesn't, choose Shut Down in its Apple menu.")
+            }
+            Button("Turn Off Now", role: .destructive) { finish() }
         } message: {
-            Text("This turns the Mac off at once. Anything not saved on it is lost.")
+            Text("Turning it off now is like pulling the plug: anything not saved on it is lost.")
         }
         .onChange(of: zoomed) { on in
             zoomFollowing?.cancel()
@@ -183,9 +196,10 @@ struct SessionView: View {
             }
             HardwareKeys.releaseAll()
             HardwareMouse.shared.releaseButtons()
+            Gamepad.shared.releaseAll()
             VolumeClicks.shared.releaseButtons()
             if phase == .inactive { InstantResume.pause() }
-            if phase == .background && bootRAM > 0 { InstantResume.suspend(mac, ramMB: bootRAM, cpus: cpus) }
+            if phase == .background && bootRAM > 0 { InstantResume.suspend(mac, ramMB: bootRAM, cpus: bootCPUs) }
         }
         .onChange(of: showDetails) { showing in
             if showing { HardwareKeys.releaseAll(); StickyKeys.shared.releaseAll() }
@@ -196,6 +210,7 @@ struct SessionView: View {
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             HardwareMouse.shared.start()
+            Gamepad.shared.start()
             VolumeClicks.shared.start()
         }
         .onDisappear {
@@ -204,6 +219,7 @@ struct SessionView: View {
             StickyKeys.shared.releaseAll()
             HardwareKeys.releaseAll()
             HardwareMouse.shared.stop()
+            Gamepad.shared.stop()
             VolumeClicks.shared.stop()
         }
         .modifier(ExternalMacDisplayModifier(presentation: MacPresentation(display: display, aspect: mac.aspect)))
@@ -294,13 +310,15 @@ struct SessionView: View {
                 Spacer()
                 pasteTool
                 Spacer()
+                shortcutsTool()
+                Spacer()
                 tool("plus.magnifyingglass", "Zoom in") { zoomed = true }
                 Spacer()
                 tool("info.circle", "Details") { showDetails = true }
                 Spacer()
                 tool("power", "Shut down", tint: Desk.bad) { stopTapped() }
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, 14)
             .frame(width: layout.pad.width, height: 54)
             .background(Desk.card, in: Capsule())
             .overlay(Capsule().stroke(Desk.hairline, lineWidth: 0.5))
@@ -357,6 +375,65 @@ struct SessionView: View {
         .tint(Desk.raised)
     }
 
+    /// Shortcuts that are hard to press on glass, and a picture of the Mac's screen.
+    private func shortcutsTool(tint: Color = Desk.text) -> some View {
+        Menu {
+            ForEach(MacShortcut.groups) { group in
+                Section(group.title) {
+                    ForEach(group.shortcuts) { shortcut in
+                        Button(shortcut.title, systemImage: shortcut.symbol) { Keys.send(shortcut.keys) }
+                    }
+                }
+            }
+            Section(Device.name) {
+                Button("Save a Picture of the Mac", systemImage: "camera") { savePicture() }
+                Toggle("Show Performance", systemImage: "gauge.with.dots.needle.67percent", isOn: $hud)
+            }
+        } label: {
+            Image(systemName: "command")
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Shortcuts")
+    }
+
+    /// The Mac's screen at its full size, into Files, iOSMac, Screenshots.
+    private func savePicture() {
+        let size = mac.screen, name = mac.name.replacingOccurrences(of: "/", with: "-")
+        Task {
+            let saved = await Task.detached(priority: .userInitiated) { () -> Bool in
+                guard let image = MacPreview.capture(width: size.width, height: size.height), let data = UIImage(cgImage: image).pngData() else { return false }
+                let folder = Machines.inbox.appendingPathComponent("Screenshots", isDirectory: true)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let format = DateFormatter()
+                format.locale = Locale(identifier: "en_US_POSIX")
+                format.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+                return (try? data.write(to: folder.appendingPathComponent("\(name) \(format.string(from: Date())).png"), options: .atomic)) != nil
+            }.value
+            say(saved ? "Saved in Files, under iOSMac, Screenshots." : "There is no picture of the Mac's screen to save yet.")
+        }
+    }
+
+    private func say(_ text: String, for seconds: UInt64 = 5) {
+        noteEnds?.cancel()
+        note = text
+        noteEnds = Task {
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            if !Task.isCancelled { note = nil }
+        }
+    }
+
+    /// Closes Details, which has the keyboard until it is gone, then types.
+    private func typeCommand(_ text: String) {
+        showDetails = false
+        Task {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            await Keys.typeSlowly(text)
+        }
+    }
+
     /// Hides the session's controls; four fingers on the screen bring them back. The first few times say so.
     private func hideControls() {
         controlsHidden = true
@@ -383,10 +460,11 @@ struct SessionView: View {
     @ViewBuilder private func floatingControls(_ layout: Layout) -> some View {
         let landscape = layout.touch.width > layout.touch.height
         let top = layout.insets.top + (landscape ? 8 : 6)
-        let pill = HStack(spacing: 4) {
+        let pill = HStack(spacing: 0) {
             tool("eye.slash", "Hide controls", tint: .white) { hideControls() }
             tool("keyboard", "Keyboard", tint: .white) { typing.toggle() }
             pasteTool
+            shortcutsTool(tint: .white)
             tool(zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass", zoomed ? "Zoom out" : "Zoom in", tint: zoomed ? Desk.accentLight : .white) { zoomed.toggle() }
             tool("info.circle", "Details", tint: .white) { showDetails = true }
             Rectangle().fill(Color.white.opacity(0.3)).frame(width: 1, height: 22).padding(.horizontal, 4)
@@ -479,103 +557,12 @@ struct SessionView: View {
         }
     }
 
-    private var details: some View {
-        NavigationStack {
-            List {
-                Section(phase) {
-                    LabeledContent("CPUs on", value: "\(cpusOn) of \(cpus)")
-                    LabeledContent("Temperature", value: Self.thermalLabel(thermalState))
-                    LabeledContent("Translated blocks", value: String(format: "%.1f M/s", blocksPerSecond / 1e6))
-                    LabeledContent("Network frames", value: "\(framesOut) out, \(framesIn) in")
-                    LabeledContent("Up", value: "\(Int(Date().timeIntervalSince(started))) s")
-                }
-                Section("Display") {
-                    Toggle("Color matching", isOn: $matchScreenColors)
-                    LabeledContent("Brightness", value: "\(Int(screenBrightness * 100))%")
-                    Slider(value: $screenBrightness, in: 0.4...1)
-                    Text("Brightness dims only the Mac's screen.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Section("Pointer") {
-                    Picker("Size", selection: $cursorScale) {
-                        Text("1×").tag(1)
-                        Text("2×").tag(2)
-                        Text("3×").tag(3)
-                    }
-                    .pickerStyle(.segmented)
-                    Toggle("Sharp edges", isOn: $sharpCursor)
-                    LabeledContent("Scroll speed", value: String(format: "%.1f×", scrollSpeed))
-                    Slider(value: $scrollSpeed, in: 0.1...1.5)
-                    Text("The Mac supplies a small pointer image. Enlarging it can look blurry; 1× is the sharpest on an iPad. Scroll speed changes apply immediately.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Section("Sharing") {
-                    LabeledContent("Clipboard and folder", value: helperRunning ? "On" : "Not set up")
-                    if !helperRunning {
-                        Button("Type the Set Up Command") {
-                            showDetails = false
-                            Task {
-                                try? await Task.sleep(nanoseconds: 600_000_000)
-                                await Sharing.typeSetUpCommand()
-                            }
-                        }
-                    }
-                    Text(helperRunning
-                         ? "Put files in Files, iOSMac, Shared to see them in the iOSMac folder in this Mac's home folder. What you copy on the Mac is copied here too, and the paste button pastes from here into the Mac."
-                         : "Once for each Mac: open Terminal on the Mac, tap this, then press Return. When macOS asks about iosmac-agent and local networks, choose Allow. It types \(Sharing.setUpCommand) and needs the Mac's keyboard layout to be U.S.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Section("Lighter macOS") {
-                    Button("Type the Lighter macOS Command") {
-                        showDetails = false
-                        Task {
-                            try? await Task.sleep(nanoseconds: 600_000_000)
-                            await Keys.typeSlowly(Sharing.lightenCommand)
-                        }
-                    }
-                    Button("Type the Undo Command") {
-                        showDetails = false
-                        Task {
-                            try? await Task.sleep(nanoseconds: 600_000_000)
-                            await Keys.typeSlowly(Sharing.unlightenCommand)
-                        }
-                    }
-                    Text("Less drawing for the emulated CPUs: window and Dock animations, desktop widgets, the screen saver and a moving wallpaper go. Open Terminal on the Mac, tap the button and press Return, then log out and back in. Also turn on Reduce Motion and Reduce Transparency in the Mac's System Settings, Accessibility. Undo puts it back, apart from the wallpaper. Needs the Mac's keyboard layout to be U.S.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Section("Log") {
-                    VStack(alignment: .leading, spacing: 1) {
-                        ForEach(Array(log.suffix(30).enumerated()), id: \.offset) { _, line in
-                            Text(line).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Details")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-    }
-
     // MARK: Running
-
-    private static func thermalLabel(_ state: ProcessInfo.ThermalState) -> String {
-        switch state {
-        case .nominal: return "Normal"
-        case .fair: return "Warm"
-        case .serious: return "Hot — performance reduced"
-        case .critical: return "Critical"
-        @unknown default: return "Unknown"
-        }
-    }
 
     private func run() async {
         error = nil
         state = 0
         userCode = false
-        cpusOn = 0
-        blocksPerSecond = 0
-        framesOut = 0
-        framesIn = 0
         zoomed = false
         controlsHidden = false
         showRevealHint = false
@@ -588,6 +575,9 @@ struct SessionView: View {
         guard !Task.isCancelled else { return }
         UIApplication.shared.isIdleTimerDisabled = true
         HardwareMouse.shared.start()
+        Gamepad.shared.start()
+        bootCPUs = mac.cpuCount
+        let cpus = bootCPUs
         let ram = GuestMemory.prepare(mac)
         IOSMacLog.log("session", "available memory \(iosmac_available_memory() >> 20) MB")
         guard ram >= 1024 else {
@@ -606,19 +596,10 @@ struct SessionView: View {
         }
         IOSMacLog.log("session", "screen \(mac.screen.width)x\(mac.screen.height) retina \(mac.isRetina)")
         iosmac_vm_set_account_compat(AccountCompatibility.engineFlag)
-        if mac.reportHostIdentity != true {
-            iosmac_vm_set_hardware_identity(mac.resolvedChipName, mac.resolvedProductName, mac.resolvedModelID,
-                                           mac.resolvedBoardID, mac.resolvedSerial, mac.resolvedMacAddress,
-                                           mac.resolvedMLB)
-        }
-        if mac.reportHostIdentity == true {
-            let modelID = Device.snappedModelIdentifier(forOS: mac.osName)
-            iosmac_vm_set_identity(Device.chipName, Device.marketingName,
-                                  mac.reportHostModelID == true ? modelID : nil)
-            IOSMacLog.log("session", "About This Mac reports \(Device.marketingName) (model \(modelID))")
-        } else {
-            iosmac_vm_set_identity(nil, nil, nil)
-        }
+        mac.applyIdentity()
+        let ports = PortForward.spec(mac.forwards ?? [])
+        iosmac_vm_set_forwards(ports)
+        if !ports.isEmpty { IOSMacLog.log("session", "ports \(ports)") }
         var rc: Int32 = -1
         if InstantResume.enabled, let at = InstantResume.saved(for: mac, ramMB: ram, cpus: cpus) {
             IOSMacLog.log("resume", "picking up the Mac saved \(Int(Date().timeIntervalSince(at))) s ago")
@@ -641,35 +622,22 @@ struct SessionView: View {
             return
         }
         bootRAM = ram
-        started = Date()
         var used = mac
-        used.lastUsed = started
+        used.lastUsed = Date()
         Machines.shared.update(used)
-        var lastBlocks = iosmac_vm_blocks()
-        var lastTime = Date()
+        stats.start()
         var lastGPUFrames = iosmac_vm_gpu_frames()
+        var storageLow = false
         var tick = 0
         while !Task.isCancelled {
-            state = iosmac_vm_state()
+            let now = iosmac_vm_state()
+            if now != state { state = now }
             if state == 3 || state == 4 { /* starting, stopping, or paused while iOSMac is in the background */
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 continue
             }
-            cpusOn = iosmac_vm_cpus_on()
-            userCode = userCode || iosmac_vm_guest_el0() != 0
-            let now = Date(), blocks = iosmac_vm_blocks()
-            blocksPerSecond = Double(blocks &- lastBlocks) / max(now.timeIntervalSince(lastTime), 0.001)
-            lastBlocks = blocks
-            lastTime = now
-            framesOut = iosmac_vm_net_frames(1)
-            framesIn = iosmac_vm_net_frames(0)
-            helperRunning = Sharing.helperRunning
-            log = Array(IOSMacLog.recentLines(200))
-            let heat = ProcessInfo.processInfo.thermalState
-            if heat.rawValue != thermalState.rawValue {
-                thermalState = heat
-                IOSMacLog.log("session", "thermal state: \(Self.thermalLabel(heat))")
-            }
+            if !userCode && iosmac_vm_guest_el0() != 0 { userCode = true }
+            stats.read()
             if state == 2 {
                 typing = false
                 showDetails = false
@@ -678,6 +646,7 @@ struct SessionView: View {
                 StickyKeys.shared.releaseAll()
                 HardwareKeys.releaseAll()
                 HardwareMouse.shared.stop()
+                Gamepad.shared.stop()
                 UIApplication.shared.isIdleTimerDisabled = false
                 IOSMacLog.log("session", "showing stopped Mac: \(String(cString: iosmac_vm_exit_reason()))")
                 if iosmac_vm_exit_outcome() == Int32(IOSMAC_VM_OUTCOME_RESTART.rawValue) && iosmac_vm_can_start() != 0 {
@@ -688,9 +657,9 @@ struct SessionView: View {
             tick += 1
             if tick % 10 == 0 {
                 let gpuFrames = iosmac_vm_gpu_frames()
-                IOSMacLog.log("perf", "blocks/s \(String(format: "%.0f", blocksPerSecond)), GPU frames/10s \(gpuFrames &- lastGPUFrames), "
-                             + "network tx \(framesOut), rx \(framesIn), dns \(iosmac_vm_dns(0)) answered \(iosmac_vm_dns(2)) unanswered, "
-                             + "thermal \(Self.thermalLabel(heat))")
+                IOSMacLog.log("perf", "blocks/s \(String(format: "%.0f", stats.blocksPerSecond)), GPU frames/10s \(gpuFrames &- lastGPUFrames), "
+                             + "network tx \(stats.framesOut), rx \(stats.framesIn), dns \(iosmac_vm_dns(0)) answered \(iosmac_vm_dns(2)) unanswered, "
+                             + "thermal \(SessionStats.label(stats.thermal))")
                 lastGPUFrames = gpuFrames
                 JITBootstrap.releaseLingeringDebugger()
             }
@@ -701,8 +670,22 @@ struct SessionView: View {
             }
             if tick % 30 == 0 { IOSMacLog.logFootprint("session") } // how close to the limit, for a memory kill leaves no crash report
             if tick % 60 == 0 { MacPreview.save(for: mac) }
+            if tick % 20 == 5, let free = await Self.freeStorage() {
+                // macOS thinks it has the whole disk: when this device has no room left, its writes fail and it can lose files.
+                if free < 1 << 30 && !storageLow {
+                    storageLow = true
+                    IOSMacLog.log("session", "storage is low: \(ByteText.string(free))")
+                    say("Only \(ByteText.string(max(free, 0))) left on this \(Device.name). Make room, or shut the Mac down: when it runs out, the Mac can't save and may lose files.", for: 15)
+                } else if free > 2 << 30 { storageLow = false }
+            }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
         }
+    }
+
+    private static func freeStorage() async -> Int64? {
+        await Task.detached(priority: .utility) {
+            (try? Machines.root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+        }.value
     }
 
     private func stopTapped() {
