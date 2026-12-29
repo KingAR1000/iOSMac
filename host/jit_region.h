@@ -1,5 +1,5 @@
-#ifndef HENGEVM_JIT_REGION_H
-#define HENGEVM_JIT_REGION_H
+#ifndef IOSMACVM_JIT_REGION_H
+#define IOSMACVM_JIT_REGION_H
 
 #include <stddef.h>
 #include <stdint.h>

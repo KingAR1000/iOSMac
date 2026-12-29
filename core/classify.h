@@ -1,5 +1,5 @@
-#ifndef HENGEVM_CLASSIFY_H
-#define HENGEVM_CLASSIFY_H
+#ifndef IOSMACVM_CLASSIFY_H
+#define IOSMACVM_CLASSIFY_H
 
 #include <stdint.h>
 

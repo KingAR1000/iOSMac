@@ -7,7 +7,7 @@
 #include "machine.h"
 #include "mmu.h"
 
-/* Account compatibility, from liukaixiang817/Henge's codex/icloud-macos15-26-27 (7fbc865). XNU's
+/* Account compatibility, from liukaixiang817/iOSMac's codex/icloud-macos15-26-27 (7fbc865). XNU's
    `vmm-present` sysctl handler computes "is this a virtual machine" once per call, in the guarded
    CSET at the end of its shape taken from the kernel's own hw.optional.hv. Apple's account,
    activation and cloud daemons read it and take the virtual-machine path; every other caller reads
@@ -94,7 +94,7 @@ static void legacy_apply(HvCpu *c) {
                 if (!strcmp(caller, scope_names[i])) break;
             if (i == scope_count && i < sizeof scope_names / sizeof *scope_names) {
                 memcpy(scope_names[scope_count++], caller, strlen(caller) + 1);
-                fprintf(stderr, "hengevm: account compatibility: %s reads VMM=%u\n", caller, result);
+                fprintf(stderr, "iosmacvm: account compatibility: %s reads VMM=%u\n", caller, result);
             }
             pthread_mutex_unlock(&scope_lock);
         }
@@ -126,7 +126,7 @@ int hv_legacy_vmm_handle(HvCpu *cpu, uint64_t pc) {
     if (!read_kernel(cpu, key, text, sizeof text) || memcmp(text, "vmm-present", 12)) return 0;
     __atomic_store_n(&m->compat_proc_comm, kernel->proc_comm, __ATOMIC_RELEASE);
     if (__atomic_exchange_n(&m->compat_pc, pc, __ATOMIC_ACQ_REL) != pc)
-        fprintf(stderr, "hengevm: account compatibility: the verified VMM answer is in use for %s\n",
+        fprintf(stderr, "iosmacvm: account compatibility: the verified VMM answer is in use for %s\n",
                 kernel->release);
     return 1;
 }

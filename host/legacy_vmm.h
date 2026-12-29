@@ -1,5 +1,5 @@
-#ifndef HENGEVM_LEGACY_VMM_H
-#define HENGEVM_LEGACY_VMM_H
+#ifndef IOSMACVM_LEGACY_VMM_H
+#define IOSMACVM_LEGACY_VMM_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -8,7 +8,7 @@
 
 struct HvMachine;
 
-/* Account compatibility (opt-in in liukaixiang817/Henge's codex/icloud-macos15-26-27, on here): the
+/* Account compatibility (opt-in in liukaixiang817/iOSMac's codex/icloud-macos15-26-27, on here): the
    guest's own answer to XNU's `vmm-present` sysctl is changed for the processes that talk to Apple's
    account, activation and cloud services, and left alone for everything else. The handler is found by
    its complete instruction shape and its kernel's exact Darwin version; other guests, other kernels

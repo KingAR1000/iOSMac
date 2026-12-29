@@ -1,5 +1,5 @@
-#ifndef HENGEVM_AES_H
-#define HENGEVM_AES_H
+#ifndef IOSMACVM_AES_H
+#define IOSMACVM_AES_H
 
 #include <stdint.h>
 

@@ -9,7 +9,7 @@
 #include "dispatch.h"
 #include "mmu.h"
 
-/* Only EL0 and EL1 exist for the guest; HengeVM plays EL2 (PSCI over HVC, as
+/* Only EL0 and EL1 exist for the guest; iOSMacVM plays EL2 (PSCI over HVC, as
    QEMU's vmapple machine sets up) and there is no EL3. */
 
 #define PSTATE_EXTRA_MASK ((1ull << 22) | (1ull << 23) | (1ull << 12) | (1ull << 24) | (1ull << 25))
@@ -141,7 +141,7 @@ static uint64_t psci(HvCpu *cpu, uint64_t fn) {
     case 0x84000008:                                         /* SYSTEM_OFF */
     case 0x84000009:                                         /* SYSTEM_RESET */
         if (cpu->m->log)
-            fprintf(stderr, "hengevm: guest requested %s on cpu %u\n",
+            fprintf(stderr, "iosmacvm: guest requested %s on cpu %u\n",
                     (uint32_t)fn == 0x84000008 ? "shutdown" : "restart", cpu->index);
         hv_machine_halt(cpu->m, (uint32_t)fn == 0x84000008 ? HV_HALT_SHUTDOWN : HV_HALT_RESET);
         return 0;
@@ -190,7 +190,7 @@ static uint64_t psci(HvCpu *cpu, uint64_t fn) {
         return t->off ? 1 : 0;
     }
     /* vmapple's paravirtualized PAC (XNU osfmk/arm64/hv_hvc.h): the guest
-       cannot program PAC keys itself, so the hypervisor does. HengeVM never
+       cannot program PAC keys itself, so the hypervisor does. iOSMacVM never
        signs pointers, so there is nothing to program; each call only has to
        succeed (XNU spins on a nonzero x0). */
     case 0xc1000000: /* VMAPPLE_PAC_SET_INITIAL_STATE */
@@ -206,7 +206,7 @@ static uint64_t psci(HvCpu *cpu, uint64_t fn) {
         cpu->x[3] = 0x4a4f50;
         return 0;
     default:
-        if (cpu->m->log) fprintf(stderr, "hengevm: unknown hypervisor call %#llx (x1 %#llx) at el%u\n",
+        if (cpu->m->log) fprintf(stderr, "iosmacvm: unknown hypervisor call %#llx (x1 %#llx) at el%u\n",
                                  (unsigned long long)fn, (unsigned long long)cpu->x[1], cpu->el);
         return (uint64_t)-1;                                 /* NOT_SUPPORTED */
     }

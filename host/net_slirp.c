@@ -118,7 +118,7 @@ static slirp_ssize_t send_packet(const void *buf, size_t len, void *opaque) {
 
 static void guest_error(const char *msg, void *opaque) {
     (void)opaque;
-    fprintf(stderr, "hengevm: net: %s\n", msg);
+    fprintf(stderr, "iosmacvm: net: %s\n", msg);
 }
 
 static int64_t clock_get_ns(void *opaque) {
@@ -300,7 +300,7 @@ int hv_net_attach(HvMachine *m, HvVirtioNet *n) {
     inet_pton(AF_INET, "10.0.2.2", &cfg.vhost);
     inet_pton(AF_INET, "10.0.2.15", &cfg.vdhcp_start);
     inet_pton(AF_INET, "10.0.2.3", &cfg.vnameserver);
-    cfg.vhostname = "hengevm";
+    cfg.vhostname = "iosmacvm";
     cfg.if_mtu = 1500;
     cfg.if_mru = 1500;
     slirp = slirp_new(&cfg, &callbacks, NULL);
@@ -311,13 +311,13 @@ int hv_net_attach(HvMachine *m, HvVirtioNet *n) {
         if (sscanf(getenv("HV_NET_FWD"), "%d:%d", &hp, &gp) == 2) {
             inet_pton(AF_INET, "127.0.0.1", &h);
             inet_pton(AF_INET, "10.0.2.15", &g);
-            if (slirp_add_hostfwd(slirp, 0, h, hp, g, gp) != 0) fprintf(stderr, "hengevm: no forward for port %d\n", hp);
+            if (slirp_add_hostfwd(slirp, 0, h, hp, g, gp) != 0) fprintf(stderr, "iosmacvm: no forward for port %d\n", hp);
         }
     }
     if (share_socket[0]) { /* 10.0.2.4:80 is the shared folder and clipboard: see share.c */
         struct in_addr addr;
         inet_pton(AF_INET, HV_SHARE_ADDR, &addr);
-        if (slirp_add_unix(slirp, share_socket, &addr, 80) != 0) fprintf(stderr, "hengevm: net: no route to the shared folder\n");
+        if (slirp_add_unix(slirp, share_socket, &addr, 80) != 0) fprintf(stderr, "iosmacvm: net: no route to the shared folder\n");
     }
     net = n;
     n->transmit = transmit;

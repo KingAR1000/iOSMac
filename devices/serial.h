@@ -1,5 +1,5 @@
-#ifndef HENGEVM_SERIAL_H
-#define HENGEVM_SERIAL_H
+#ifndef IOSMACVM_SERIAL_H
+#define IOSMACVM_SERIAL_H
 
 #include <stdint.h>
 

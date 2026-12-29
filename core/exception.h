@@ -1,5 +1,5 @@
-#ifndef HENGEVM_EXCEPTION_H
-#define HENGEVM_EXCEPTION_H
+#ifndef IOSMACVM_EXCEPTION_H
+#define IOSMACVM_EXCEPTION_H
 
 #include <stdint.h>
 

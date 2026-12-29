@@ -1,5 +1,5 @@
-#ifndef HENGEVM_MEMOP_H
-#define HENGEVM_MEMOP_H
+#ifndef IOSMACVM_MEMOP_H
+#define IOSMACVM_MEMOP_H
 
 #include <stdint.h>
 

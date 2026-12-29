@@ -1,5 +1,5 @@
-#ifndef HENGEVM_VM_H
-#define HENGEVM_VM_H
+#ifndef IOSMACVM_VM_H
+#define IOSMACVM_VM_H
 
 #include <stddef.h>
 #include <stdint.h>

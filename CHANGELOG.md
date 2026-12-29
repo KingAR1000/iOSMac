@@ -1,12 +1,27 @@
 # Changelog
 
+## 1.0.0 (unreleased)
+
+### A new name
+- Henge is now **iOSMac**: a new icon, new colours, and the new name throughout the app and its code. Everything
+  comes from [Henge](https://github.com/Leviidev/Henge) by Leviidev: see [CREDITS.md](CREDITS.md).
+- iOSMac installs beside Henge instead of over it. A Mac exported from Henge comes in as it is, and its helper for
+  the clipboard and shared folder keeps working.
+- `tools/rebrand.py` translates a Henge patch to iOSMac's names, so fixes made there can still be brought here.
+
+---
+
+# Henge's changelog
+
+What was in Henge when iOSMac was forked from it, as Henge wrote it.
+
 Henge collects the fixes from the community forks of [Leviidev/Henge](https://github.com/Leviidev/Henge)
 into one build, with a few additions, aimed above all at iPad (tested hardware: iPad Pro M4).
 Every change keeps its original author in the git history.
 
-## Unreleased
+### Unreleased
 
-### The screen is a Magic Trackpad 2
+#### The screen is a Magic Trackpad 2
 - The session's trackpad is no longer a relative mouse: the engine presents it to the Mac as
   a Magic Trackpad 2 (Apple's vendor multitouch format) on the xHCI USB bus, so the guest's
   own multitouch engine does the pointing and gestures: two-finger scroll, three-finger
@@ -25,7 +40,7 @@ Every change keeps its original author in the git history.
   trackpad). The report format follows the Linux kernel's `hid-magicmouse` MT2 support and
   VoodooInput's Magic Trackpad II emulation.
 
-## 0.2.0 (100)
+### 0.2.0 (100)
 
 Based on upstream `main` at b744a78.
 
@@ -91,7 +106,7 @@ Based on upstream `main` at b744a78.
 - `HV_GROUPS` (grouped memory accesses): upstream measured it no faster and it fills the JIT
   region sooner.
 
-## Building
+### Building
 
 As upstream (see README): Xcode 27, `xcodegen`, `meson`, `rustup` with `aarch64-apple-ios`,
 and a built [Husk](https://github.com/Leviidev/Husk) at `~/Documents/Coding/Husk`. Only Husk's

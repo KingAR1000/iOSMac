@@ -1,6 +1,6 @@
 /* Menus that pop up: context menus (+[NSMenu popUpContextMenu:withEvent:forView:]), -popUpMenuPositioningItem:
    atLocation:inView:, and pop-up buttons' lists (NSPopUpButtonCell, which Chromium uses for a page's <select>).
-   Henge draws such a menu in a borderless window of its own over the app's and tracks it as AppKit does, in a loop of
+   iOSMac draws such a menu in a borderless window of its own over the app's and tracks it as AppKit does, in a loop of
    its own until an item is chosen or the menu is dismissed: the pointer (a finger's tap, the trackpad's pointer) or
    the arrow keys highlight items, a press and release on an item chooses it, an item with a submenu opens that beside
    it, a press outside or Escape closes the menu with nothing chosen. The app's delegate hears menuNeedsUpdate:,
@@ -182,7 +182,7 @@ static NSString *key_text(NSMenuItem *i) {
     [self setNeedsDisplay:YES];
 }
 
-- (void)drawRect:(NSRect)rect {} /* drawn in drawLayer:inContext: (a drawRect: of its own makes Henge draw it) */
+- (void)drawRect:(NSRect)rect {} /* drawn in drawLayer:inContext: (a drawRect: of its own makes iOSMac draw it) */
 
 - (void)drawLayer:(CALayer *)layer inContext:(CGContextRef)ctx {
     CGContextSaveGState(ctx);

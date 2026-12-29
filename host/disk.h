@@ -1,5 +1,5 @@
-#ifndef HENGEVM_DISK_H
-#define HENGEVM_DISK_H
+#ifndef IOSMACVM_DISK_H
+#define IOSMACVM_DISK_H
 
 #include <stdint.h>
 

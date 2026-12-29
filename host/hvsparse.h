@@ -1,5 +1,5 @@
-#ifndef HENGEVM_HVSPARSE_H
-#define HENGEVM_HVSPARSE_H
+#ifndef IOSMACVM_HVSPARSE_H
+#define IOSMACVM_HVSPARSE_H
 
 #include <stdint.h>
 

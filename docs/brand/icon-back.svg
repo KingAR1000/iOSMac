@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The phone: Icon Composer's back layer (l1.png). -->
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#CFC4FF"/><stop offset="1" stop-color="#8E78F2"/></linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A1B66"/><stop offset="1" stop-color="#160D3B"/></linearGradient>
+  </defs>
+  <rect x="322" y="122" width="380" height="780" rx="96" fill="url(#body)"/>
+  <rect x="348" y="148" width="328" height="728" rx="72" fill="url(#screen)"/>
+  <rect x="456" y="178" width="112" height="30" rx="15" fill="#CFC4FF" opacity=".55"/>
+</svg>

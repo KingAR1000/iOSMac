@@ -1,0 +1,5 @@
+#include "Native/iosmac-ios-jit.h"
+#include "Native/iosmac-vm.h"
+#include "Native/iosmac-tl.h"
+#include "Native/HuskRPPairing.h"
+#include "hvsparse.h"

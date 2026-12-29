@@ -1,0 +1,29 @@
+# Checks every push: what can be tested without a Mac on Linux, and the app and engine compiled on a Mac.
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: App and engine (macOS)
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versions
+        run: xcodebuild -version && uname -m
+      - name: Compile the app's Swift and the renderer
+        run: bash ios/scripts/check_display.sh
+      - name: Swift tests
+        run: make test-jit-advice test-identity

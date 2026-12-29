@@ -1,5 +1,5 @@
-#ifndef HENGEVM_INSTALL_H
-#define HENGEVM_INSTALL_H
+#ifndef IOSMACVM_INSTALL_H
+#define IOSMACVM_INSTALL_H
 
 #include <stdint.h>
 

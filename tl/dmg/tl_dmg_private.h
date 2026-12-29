@@ -1,5 +1,5 @@
-#ifndef HENGE_TL_DMG_PRIVATE_H
-#define HENGE_TL_DMG_PRIVATE_H
+#ifndef IOSMAC_TL_DMG_PRIVATE_H
+#define IOSMAC_TL_DMG_PRIVATE_H
 
 #include "tl_dmg.h"
 

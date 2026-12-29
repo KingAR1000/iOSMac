@@ -1,5 +1,5 @@
-#ifndef HENGEVM_DT_FIXUP_H
-#define HENGEVM_DT_FIXUP_H
+#ifndef IOSMACVM_DT_FIXUP_H
+#define IOSMACVM_DT_FIXUP_H
 
 #include <stdint.h>
 

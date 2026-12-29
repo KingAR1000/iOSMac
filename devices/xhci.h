@@ -1,5 +1,5 @@
-#ifndef HENGEVM_XHCI_H
-#define HENGEVM_XHCI_H
+#ifndef IOSMACVM_XHCI_H
+#define IOSMACVM_XHCI_H
 
 #include <pthread.h>
 

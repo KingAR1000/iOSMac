@@ -1,5 +1,5 @@
-#ifndef HENGEVM_NET_SLIRP_H
-#define HENGEVM_NET_SLIRP_H
+#ifndef IOSMACVM_NET_SLIRP_H
+#define IOSMACVM_NET_SLIRP_H
 
 #include "machine.h"
 #include "virtio_net.h"

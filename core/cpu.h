@@ -1,5 +1,5 @@
-#ifndef HENGEVM_CPU_H
-#define HENGEVM_CPU_H
+#ifndef IOSMACVM_CPU_H
+#define IOSMACVM_CPU_H
 
 #include <stddef.h>
 #include <stdint.h>

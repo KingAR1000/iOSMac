@@ -4,7 +4,7 @@
 
 /* There is no SMBIOS on an arm64 Mac, so the serial comes from the firmware: the boot ROM fills
    it into the device tree from the vmapple config region, whose field QEMU leaves as "1234". That
-   makes every Henge Mac report the same serial, which is not an identity at all. The ECID already
+   makes every iOSMac Mac report the same serial, which is not an identity at all. The ECID already
    is one - the disk was installed under it - so derive the serial from it instead of inventing a
    second identity that could disagree with it.
 
