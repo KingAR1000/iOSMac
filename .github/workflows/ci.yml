@@ -42,9 +42,12 @@ jobs:
       - name: Compile the engine for iOS
         if: ${{ !cancelled() }}
         run: |
-          brew install libslirp pkg-config
-          mkdir -p "$RUNNER_TEMP/deps/include"
-          ln -s "$(brew --prefix libslirp)/include/slirp" "$RUNNER_TEMP/deps/include/slirp"
+          # libslirp's two headers are all that compiling needs of it.
+          H="$RUNNER_TEMP/deps/include/slirp" S=https://gitlab.freedesktop.org/slirp/libslirp/-/raw/v4.9.1/src
+          mkdir -p "$H"
+          curl -fsSL --retry 3 -o "$H/libslirp.h" "$S/libslirp.h"
+          echo "2c95e3ae9780c1fdc9f6558f07d6d85a218c7f1342a0a36e44d653da37e41832  $H/libslirp.h" | shasum -a 256 -c
+          curl -fsSL --retry 3 "$S/libslirp-version.h.in" | sed 's/@SLIRP_MAJOR_VERSION@/4/; s/@SLIRP_MINOR_VERSION@/9/; s/@SLIRP_MICRO_VERSION@/1/; s/@SLIRP_VERSION_STRING@/"4.9.1"/' > "$H/libslirp-version.h"
           make -k -j4 ios-lib IOS_DEPS="$RUNNER_TEMP/deps"
           for source in ios/iOSMac/Native/*.c; do
             xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=17.0 -std=c11 -Wall -Wextra -fblocks \
