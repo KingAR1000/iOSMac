@@ -104,6 +104,8 @@ That produces `~/Desktop/iOSMac.ipa`, and `package_ipa.sh --trollstore` writes `
 
 `make` builds the engine for the Mac, `build/iosmacvm`, and `make test` runs its tests. `make test-portable` and `make test-core` need no Mac: they run on Linux too, with gcc, libslirp and Swift.
 
+To make a release, push a tag such as `v1.0.0`: GitHub builds the files and drafts the release. Once it is published, `python3 tools/update-source.py` adds it to the SideStore and AltStore source.
+
 To bring a fix over from Henge, pipe its patch through `tools/rebrand.py`, which translates the names.
 
 ## Licence
