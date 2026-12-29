@@ -19,5 +19,9 @@ void hv_disk_close(HvDisk *d);
 int hv_disk_read(HvDisk *d, uint64_t off, void *buf, uint64_t len);
 int hv_disk_write(HvDisk *d, uint64_t off, const void *buf, uint64_t len);
 int hv_disk_flush(HvDisk *d);
+/* While on (two hours at most), blocks of zeros written to any disk become holes in its file: how the guest's free
+   space is given back to the device. hv_disk_reclaimed is how many bytes were, ever. */
+void hv_disk_reclaim(int on);
+uint64_t hv_disk_reclaimed(void);
 
 #endif

@@ -9,6 +9,7 @@
 
    Locks are accepted but not enforced: macOS only writes to a server that offers them, and there is one client. */
 #include "share.h"
+#include "disk.h"
 
 #include <copyfile.h>
 #include <dirent.h>
@@ -159,10 +160,17 @@ static ssize_t conn_read(Conn *c, void *out, size_t n) {
         c->at += take;
         return (ssize_t)take;
     }
+    /* A small read (a request's head comes a byte at a time) fills the buffer; a big one goes straight to its place. */
+    int small = n < sizeof c->buf / 4;
     for (;;) {
-        ssize_t r = recv(c->fd, out, n, 0);
+        ssize_t r = recv(c->fd, small ? c->buf : out, small ? sizeof c->buf : n, 0);
         if (r < 0 && errno == EINTR) continue;
-        return r;
+        if (r <= 0 || !small) return r;
+        size_t take = (size_t)r < n ? (size_t)r : n;
+        memcpy(out, c->buf, take);
+        c->at = take;
+        c->have = (size_t)r;
+        return (ssize_t)take;
     }
 }
 
@@ -273,7 +281,8 @@ static int hex(int c) {
     return -1;
 }
 
-/* Percent-decodes a URL path, and refuses any that could leave the folder. */
+/* Percent-decodes a URL path, and refuses any that could leave the folder. Empty and "." parts go, so a path has one
+   spelling: "//" and "/." are the folder itself, which nothing may delete or replace. */
 static int decode_path(const char *in, char *out, size_t cap) {
     size_t n = 0;
     for (const char *p = in; *p; p++) {
@@ -290,11 +299,19 @@ static int decode_path(const char *in, char *out, size_t cap) {
     }
     out[n] = 0;
     if (out[0] != '/') return -1;
-    for (const char *s = out; s; s = strchr(s + 1, '/')) {
-        const char *part = s + 1, *end = strchr(part, '/');
+    size_t to = 1; /* after the first slash */
+    for (const char *part = out + 1; *part;) {
+        const char *end = strchr(part, '/');
         size_t len = end ? (size_t)(end - part) : strlen(part);
         if (len == 2 && part[0] == '.' && part[1] == '.') return -1;
+        if (len && !(len == 1 && part[0] == '.')) {
+            memmove(out + to, part, len);
+            to += len;
+            if (end) out[to++] = '/';
+        }
+        part += len + (end ? 1 : 0);
     }
+    out[to] = 0;
     return 0;
 }
 
@@ -397,14 +414,14 @@ static int do_get(Conn *c, Request *r) {
     }
     long long from = 0, to = st.st_size - 1;
     int partial = 0;
-    if (r->range_from >= 0 || r->range_to >= 0) {
+    if ((r->range_from >= 0 || r->range_to >= 0) && st.st_size > 0) { /* an empty file has no ranges: the whole of it */
         if (r->range_from < 0) { /* the last N bytes */
             from = st.st_size > r->range_to ? st.st_size - r->range_to : 0;
         } else {
             from = r->range_from;
             if (r->range_to >= 0 && r->range_to < to) to = r->range_to;
         }
-        if (from >= st.st_size && st.st_size > 0) {
+        if (from >= st.st_size) {
             close(fd);
             char h[80];
             snprintf(h, sizeof h, "Content-Range: bytes */%lld\r\n", (long long)st.st_size);
@@ -529,19 +546,51 @@ static int do_mkcol(Conn *c, Request *r) {
     return respond_empty(c, r, 403, "Forbidden");
 }
 
+/* Whether path is dir or something in it. Both as decode_path leaves them. */
+static int within(const char *path, const char *dir) {
+    size_t n = strlen(dir);
+    return !strncmp(path, dir, n) && (path[n] == 0 || path[n] == '/');
+}
+
 static int do_move_copy(Conn *c, Request *r, int move) {
     if (body_discard(c, r) != 0) return -1;
-    char from[PATH_MAX], to[PATH_MAX];
-    struct stat st;
-    if (!r->destination[0] || strcmp(r->path, "/") == 0 || local_path(r->path, from, sizeof from) != 0 ||
-        local_path(r->destination, to, sizeof to) != 0)
+    char from[PATH_MAX], to[PATH_MAX], temp[PATH_MAX];
+    struct stat src, dst;
+    if (!r->destination[0] || local_path(r->path, from, sizeof from) != 0 || local_path(r->destination, to, sizeof to) != 0)
         return respond_empty(c, r, 400, "Bad Request");
-    if (stat(from, &st) != 0) return respond_empty(c, r, 404, "Not Found");
-    int existed = stat(to, &st) == 0;
-    if (existed && !r->overwrite) return respond_empty(c, r, 412, "Precondition Failed");
-    if (existed && strcmp(from, to) != 0 && remove_path(to) != 0) return respond_empty(c, r, 403, "Forbidden");
-    int rc = move ? rename(from, to) : copyfile(from, to, NULL, COPYFILE_ALL | COPYFILE_RECURSIVE);
-    if (rc != 0) return errno == ENOENT ? respond_empty(c, r, 409, "Conflict") : respond_empty(c, r, 403, "Forbidden");
+    /* Replacing means deleting what is there first, so never the folder itself, nor one that holds the source; and
+       nothing goes inside itself. */
+    if (!strcmp(from, root) || !strcmp(to, root) || within(from, to) || within(to, from)) return respond_empty(c, r, 403, "Forbidden");
+    if (stat(from, &src) != 0) return respond_empty(c, r, 404, "Not Found");
+    int existed = stat(to, &dst) == 0;
+    /* The same file under another name: only its letters' case can differ (the volume ignores it), and a move is then a rename. */
+    int same = existed && src.st_dev == dst.st_dev && src.st_ino == dst.st_ino;
+    if (same && !move) return respond_empty(c, r, 403, "Forbidden");
+    if (existed && !same && !r->overwrite) return respond_empty(c, r, 412, "Precondition Failed");
+    if (!move) { /* beside its place first, so a copy that fails (no space left) leaves what was there */
+        char *slash = strrchr(to, '/');
+        if (snprintf(temp, sizeof temp, "%.*s/" TEMP_PREFIX "XXXXXX", (int)(slash - to), to) >= (int)sizeof temp)
+            return respond_empty(c, r, 414, "URI Too Long");
+        int fd = mkstemp(temp);
+        if (fd < 0) return errno == ENOENT ? respond_empty(c, r, 409, "Conflict") : respond_empty(c, r, 507, "Insufficient Storage");
+        close(fd);
+        unlink(temp); /* a folder can't be copied over a file */
+        if (copyfile(from, temp, NULL, COPYFILE_ALL | COPYFILE_RECURSIVE) != 0) {
+            int full = errno == ENOSPC;
+            remove_path(temp);
+            return full ? respond_empty(c, r, 507, "Insufficient Storage") : respond_empty(c, r, 403, "Forbidden");
+        }
+    }
+    /* rename replaces a file by itself, in one step; only a folder is in its way. */
+    if (existed && !same && (S_ISDIR(dst.st_mode) || S_ISDIR(src.st_mode)) && remove_path(to) != 0) {
+        if (!move) remove_path(temp);
+        return respond_empty(c, r, 403, "Forbidden");
+    }
+    if (rename(move ? from : temp, to) != 0) {
+        int gone = errno == ENOENT;
+        if (!move) remove_path(temp);
+        return gone ? respond_empty(c, r, 409, "Conflict") : respond_empty(c, r, 403, "Forbidden");
+    }
     return existed ? respond_empty(c, r, 204, "No Content") : respond_empty(c, r, 201, "Created");
 }
 
@@ -656,6 +705,32 @@ static const char unlighten_script[] =
     "echo 'Back as it was, apart from the wallpaper (System Settings, Wallpaper).'\n"
     "echo 'Log out and back in (or restart) for all of it to take effect.'\n";
 
+/* What "curl -s http://10.0.2.4/.iosmac/reclaim | sh" runs in macOS: gives the space macOS has freed back to the device.
+   It fills the Mac's free space with files of zeros, which become holes in its disk file (hv_disk_reclaim), and
+   deletes them. The first 64 MB are a trial: on a FileVault disk zeros are not zeros by the time they get here, and
+   filling it would take real space on the device instead. */
+static const char reclaim_script[] =
+    "#!/bin/sh\n"
+    "U=http://" HV_SHARE_ADDR "/.iosmac/reclaim\n"
+    "D=\"$HOME/.iosmac-reclaim\"\n"
+    "stop() { rm -rf \"$D\"; curl -fsS $U-off >/dev/null 2>&1; }\n"
+    "trap 'stop; exit 1' INT TERM HUP\n"
+    "rm -rf \"$D\"; mkdir -p \"$D\" || exit 1\n"
+    "A=$(curl -fsS $U-on) || { echo 'Could not reach iOSMac.'; stop; exit 1; }\n"
+    "echo 'Giving free space back to the device. This takes a few minutes: Control-C stops it safely.'\n"
+    "dd if=/dev/zero of=\"$D/0\" bs=1048576 count=64 2>/dev/null </dev/null; sync; sleep 3\n"
+    "B=$(curl -fsS $U-on)\n"
+    "if [ $((B - A)) -lt 33554432 ]; then\n"
+    "  stop; echo 'This disk cannot give space back (is FileVault on?). Nothing was changed.'; exit 1\n"
+    "fi\n"
+    "i=1\n"
+    "while [ \"$(df -k \"$HOME\" | awk 'NR==2 {print $4}')\" -gt 3145728 ]; do\n" /* 3 GB left alone: macOS stays usable */
+    "  dd if=/dev/zero of=\"$D/$i\" bs=1048576 count=1024 2>/dev/null </dev/null || break\n"
+    "  sync; printf '\\r  %s GB' $i; i=$((i + 1))\n"
+    "done\n"
+    "sync; sleep 3; stop\n"
+    "echo; echo 'Done. The space shows as free on the device (iOSMac, this Mac, Storage).'\n";
+
 static int serve_agent(Conn *c, Request *r) {
     if (body_discard(c, r) != 0) return -1;
     int fd = agent_path[0] ? open(agent_path, O_RDONLY) : -1;
@@ -673,7 +748,9 @@ static int serve_agent(Conn *c, Request *r) {
     return rc;
 }
 
-/* GET ?since=N waits up to 25 s for a newer clipboard than N. */
+/* GET ?since=N waits up to 25 s for a newer clipboard than N. An N past the count is answered at once with the count:
+   the helper starting up (it asks with a huge one), or one that outlived this app and counts from its last run. Both
+   used to wait, and what was copied on the device meanwhile was never news. */
 static int clipboard_get(Conn *c, Request *r) {
     if (body_discard(c, r) != 0) return -1;
     unsigned long since = 0;
@@ -686,7 +763,7 @@ static int clipboard_get(Conn *c, Request *r) {
     until.tv_nsec = now.tv_usec * 1000;
     pthread_mutex_lock(&clip_mu);
     agent_seen = time(NULL);
-    while (device_seq <= since && pthread_cond_timedwait(&clip_cond, &clip_mu, &until) != ETIMEDOUT) {}
+    while (device_seq == since && pthread_cond_timedwait(&clip_cond, &clip_mu, &until) != ETIMEDOUT) {}
     agent_seen = time(NULL);
     unsigned long seq = device_seq;
     char *text = seq > since && device_clip ? strdup(device_clip) : NULL;
@@ -728,6 +805,17 @@ static int serve_iosmac(Conn *c, Request *r) {
         if (body_discard(c, r) != 0) return -1;
         const char *s = what[0] == 'l' ? lighten_script : unlighten_script;
         return respond(c, r, 200, "OK", "Content-Type: text/plain\r\n", s, strlen(s));
+    }
+    if (!strcmp(what, "reclaim") && !strcmp(r->method, "GET")) {
+        if (body_discard(c, r) != 0) return -1;
+        return respond(c, r, 200, "OK", "Content-Type: text/plain\r\n", reclaim_script, sizeof reclaim_script - 1);
+    }
+    if ((!strcmp(what, "reclaim-on") || !strcmp(what, "reclaim-off")) && !strcmp(r->method, "GET")) {
+        if (body_discard(c, r) != 0) return -1;
+        hv_disk_reclaim(what[9] == 'n');
+        char text[32];
+        int n = snprintf(text, sizeof text, "%llu\n", (unsigned long long)hv_disk_reclaimed());
+        return respond(c, r, 200, "OK", "Content-Type: text/plain\r\n", text, (size_t)n);
     }
     if (!strcmp(what, "agent") && !strcmp(r->method, "GET")) return serve_agent(c, r);
     if (!strcmp(what, "clipboard") && !strcmp(r->method, "GET")) return clipboard_get(c, r);
@@ -801,15 +889,18 @@ static int read_request(Conn *c, Request *r) {
             }
             if (decode_path(p, r->destination, sizeof r->destination) != 0) r->destination[0] = 0;
         } else if (header_is(line, "Range", &v) && !strncasecmp(v, "bytes=", 6)) {
+            /* "a-b", "a-" or "-n". Anything else (several ranges, a backwards one) is ignored, as HTTP allows: the
+               whole file is a right answer to any of them. */
             long long a = -1, b = -1;
             const char *s = v + 6;
-            if (*s == '-') b = strtoll(s + 1, NULL, 10);
-            else {
-                char *end;
-                a = strtoll(s, &end, 10);
-                if (*end == '-' && end[1]) b = strtoll(end + 1, NULL, 10);
+            char *end = (char *)s;
+            if (*s >= '0' && *s <= '9') a = strtoll(s, &end, 10);
+            if (*end == '-') {
+                s = ++end;
+                if (*s >= '0' && *s <= '9') b = strtoll(s, &end, 10);
+                while (*end == ' ' || *end == '\t') end++;
+                if (!*end && (a < 0 || b < 0 || a <= b)) r->range_from = a, r->range_to = b;
             }
-            r->range_from = a, r->range_to = b;
         }
     }
     return 1;

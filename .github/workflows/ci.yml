@@ -15,6 +15,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  linux:
+    name: Portable tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libslirp
+        run: sudo apt-get update -q && sudo apt-get install -y -q libslirp-dev pkg-config
+      - name: C tests, with the address and undefined-behaviour checks
+        run: make -j4 test-portable
   mac:
     name: App and engine (macOS)
     runs-on: xcode-27

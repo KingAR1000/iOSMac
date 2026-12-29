@@ -76,6 +76,8 @@ void iosmac_share_set_clipboard(const char *text);
 char *iosmac_share_take_clipboard(void);
 long iosmac_share_agent_seen(void);
 
+/* Ports of this device that lead to the Mac's, for the next boot (host/net_slirp.h): "2222:22,*8080:80". NULL: none. */
+void iosmac_vm_set_forwards(const char *spec);
 /* The size macOS is told its screen is. Before iosmac_vm_boot. */
 void iosmac_vm_set_display(uint32_t width, uint32_t height);
 /* What the guest's About This Mac says, for the next boot (NULL leaves the vmapple

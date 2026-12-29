@@ -9,6 +9,18 @@
   the clipboard and shared folder keeps working.
 - `tools/rebrand.py` translates a Henge patch to iOSMac's names, so fixes made there can still be brought here.
 
+### Engine
+- **Port forwarding** from the iPhone or iPad to the Mac (SSH, a web server), closed to the local network unless asked.
+- **Disk space comes back**: space freed inside macOS can be returned to the device, which until now only ever lost it.
+- The shared folder's server answers about 1.6 times as many small requests a second.
+- Instant Resume images hold less: empty memory is left out in 64 KB pieces instead of whole records.
+
+### Fixed in what came from Henge
+- Shared folder: copying or deleting its top level could erase the folder on the device; moving a file onto its own
+  folder deleted the file; copying a file onto itself emptied it. A copy that runs out of space no longer leaves half a file.
+- Shared folder: a malformed `Range` made the server send a negative length.
+- The clipboard could take 25 seconds to arrive after macOS started or an Instant Resume.
+
 ---
 
 # Henge's changelog

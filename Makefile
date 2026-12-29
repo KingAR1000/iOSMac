@@ -60,7 +60,7 @@ $(B)/iosmac-agent: tools/iosmac-agent.m
 $(B)/iosmac-agent.gz: $(B)/iosmac-agent
 	gzip -9 -n -c $< > $@
 
-$(B)/share.o: host/share.c host/share.h
+$(B)/share.o: host/share.c host/share.h host/disk.h | $(B)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(B)/iosmacvm: host/main.c $(ENGINE) $(DEV) $(B)/pvg_mac.o $(B)/net_slirp.o $(B)/dns_proxy.o $(B)/share.o $(B)/audio_mac.o $(B)/vm.o $(B)/snapshot.o $(B)/dt_fixup.o $(B)/usb_host.o $(B)/mac-restore/libiosmacrestore.a
@@ -137,6 +137,29 @@ $(B):
 
 clean:
 	rm -rf $(B)
+
+# Everything that needs neither a Mac nor an arm64 CPU, with the compiler's address and undefined-behaviour checks:
+# on Linux (gcc or clang, libslirp-dev, pkg-config) as in CI, and on a Mac.
+PORTABLE = test_platform test_serial test_dt_fixup test_pvg_hash test_share test_disk test_net
+PCC ?= cc
+PFLAGS = -std=gnu11 -Wall -Wextra -O2 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Icore -Ihost -Idevices \
+         $(if $(filter Linux,$(shell uname -s)),-include tests/linux/compat.h -Itests/linux)
+P = $(B)/portable
+$(P)/%: tests/%.c $(wildcard host/*.[ch] devices/*.[ch] core/*.h tests/linux/*.h tests/linux/sys/*.h)
+	@mkdir -p $(P)
+	$(PCC) $(PFLAGS) $(PEXTRA) $< $(PSRC) $(PLIBS) -lpthread -o $@
+$(P)/test_platform: PSRC = devices/platform.c devices/serial.c
+$(P)/test_serial: PSRC = devices/serial.c
+$(P)/test_dt_fixup: PSRC = host/dt_fixup.c devices/platform.c devices/serial.c
+$(P)/test_pvg_hash: PSRC = devices/pvg_hash.c
+$(P)/test_share: PSRC = host/share.c host/disk.c
+$(P)/test_disk: PSRC = host/disk.c host/hvsparse.c
+$(P)/test_net: PSRC = host/net_slirp.c
+$(P)/test_net: PEXTRA = $(SLIRP_CFLAGS)
+$(P)/test_net: PLIBS = $(SLIRP_LIBS)
+test-portable: $(addprefix $(P)/,$(PORTABLE))
+	@for t in $(PORTABLE); do echo "== $$t"; $(P)/$$t || exit 1; done
+.PHONY: test-portable
 
 .PHONY: all test clean
 
