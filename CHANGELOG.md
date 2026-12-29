@@ -9,17 +9,53 @@
   the clipboard and shared folder keeps working.
 - `tools/rebrand.py` translates a Henge patch to iOSMac's names, so fixes made there can still be brought here.
 
+### Macs
+- **Snapshots**: a Mac as it was, to go back to. They share the disk's blocks (APFS clones), so taking one is
+  instant. Going back survives iOSMac being closed in the middle.
+- **Duplicate** a Mac, the same way.
+- **Ports** of the device that lead to the Mac's: SSH, Screen Sharing, a web server.
+- Processors are each Mac's own setting, and a new Mac's disk can be 64 to 512 GB.
+- Starting a Mac from Shortcuts, Siri, the Action button or a link (`iosmac://start?name=…`).
+- An export keeps the Mac's settings. Henge can still read it.
+
+### While a Mac runs
+- A **shortcuts menu**: Spotlight, Mission Control, spaces, Full Screen, Force Quit, Lock Screen and more.
+- An **fn** key above the keyboard, for F1 to F12, forward delete, Home, End and the page keys.
+- **Game controllers**, as the pointer or as W A S D and mouse look.
+- A **performance readout** over the Mac: frames, translated blocks, free memory, temperature.
+- A full-size picture of the Mac's screen, saved into Files.
+- Shutting down can ask macOS to do it, instead of only pulling the plug.
+- A warning before the device's storage runs out under a running Mac.
+
+### Installing
+- Use a **restore image from Files** instead of a download.
+- **Stop a download**, keeping what has come or deleting it, and see its speed and the time left.
+- A long download no longer gives up after 20 interruptions, only after 20 in a row that brought nothing.
+
+### Settings
+- **Performance profiles**: Battery, Balanced, Fastest apps, Smoothest.
+- A **log viewer** with search, a **report** with serial numbers, addresses and names taken out, and an About page.
+
 ### Engine
-- **Port forwarding** from the iPhone or iPad to the Mac (SSH, a web server), closed to the local network unless asked.
-- **Disk space comes back**: space freed inside macOS can be returned to the device, which until now only ever lost it.
+- **Disk space comes back**: space freed inside macOS can be returned to the device (Details, Give Space Back), which
+  until now only ever lost it.
 - The shared folder's server answers about 1.6 times as many small requests a second.
-- Instant Resume images hold less: empty memory is left out in 64 KB pieces instead of whole records.
+- Exported disks leave out empty space in 64 KB pieces instead of whole records.
+- The session's screen is no longer redrawn every second for its numbers, a download no longer redraws the app for
+  every piece that comes in, and a full log no longer moves itself for each line.
+- `make test-portable` and `make test-core`: tests that need no Mac, run on every push.
 
 ### Fixed in what came from Henge
 - Shared folder: copying or deleting its top level could erase the folder on the device; moving a file onto its own
   folder deleted the file; copying a file onto itself emptied it. A copy that runs out of space no longer leaves half a file.
 - Shared folder: a malformed `Range` made the server send a negative length.
 - The clipboard could take 25 seconds to arrive after macOS started or an Instant Resume.
+- **Mac Hardware Identity did nothing**: what was chosen was cleared again before the Mac started. It works now, and what is
+  left empty stays the engine's own, the same at every start. The empty fields no longer show made-up numbers.
+- A list of Macs that could not be read was replaced by an empty one, and the next launch deleted every Mac as a leftover.
+  They are now listed again from their own folders.
+- An import that ran out of space deleted parts of the exported Mac it was reading.
+- Exporting again deleted the last export before checking that there was room for the new one.
 
 ---
 
