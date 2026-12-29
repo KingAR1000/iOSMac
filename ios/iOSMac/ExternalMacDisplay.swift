@@ -33,6 +33,9 @@ struct ExternalMacDisplayModifier: ViewModifier {
         let session = content
             .onAppear { LegacyExternalDisplay.shared.begin(presentation) }
             .onDisappear { LegacyExternalDisplay.shared.end(presentation) }
+        #if IOSMAC_OLD_SDK // built with Xcode 26, whose SDK lacks sceneAccessory: iOS 27 then mirrors the device
+        session
+        #else
         if #available(iOS 27.0, *) { // the compiler requires this to call the iOS 27 sceneAccessory API
             session.sceneAccessory {
                 ExternalNonInteractiveAccessory {
@@ -42,5 +45,6 @@ struct ExternalMacDisplayModifier: ViewModifier {
         } else {
             session
         }
+        #endif
     }
 }

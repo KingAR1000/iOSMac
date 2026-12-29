@@ -16,12 +16,19 @@ name: Build iOSMac IPA
 # By hand (Actions tab > Build iOSMac IPA > Run workflow), or by pushing a version tag such as v1.0.0, which also makes
 # a draft release with the files. Pushes to main don't build an IPA.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "xcode-27 is the full build. macos-26 is easier to get, and lacks only the external display on iOS 27."
+        type: choice
+        options: [xcode-27, macos-26]
+        default: xcode-27
   push:
     tags: ["v*"]
+    branches: ["claude/**"] # TRIAL: removed once the build is known to work
 
 permissions:
-  contents: write # for the draft release
+  contents: read
 
 env:
   HUSK: ${{ github.workspace }}/Husk
@@ -35,7 +42,7 @@ jobs:
     # Xcode 27 image (arm64, GA since Oct 2026). Plain `xcode-27` is a standard
     # runner, so it's free on public repos; `xcode-27-xlarge` is a paid larger
     # runner. Table: https://github.com/actions/runner-images#available-images
-    runs-on: xcode-27
+    runs-on: ${{ inputs.image || (github.ref_type == 'branch' && 'macos-26') || 'xcode-27' }}
     timeout-minutes: 120
 
     steps:
@@ -125,11 +132,22 @@ jobs:
           path: /Users/runner/Desktop/iOSMac.tipa
           if-no-files-found: error
 
-      # A draft: read it through and publish it, then run tools/update-source.py so SideStore and AltStore see it.
+  # A draft: read it through and publish it, then run tools/update-source.py so SideStore and AltStore see it.
+  # A job of its own, so that nothing the build runs can write to the repository.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
       - name: Draft the release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "iOSMac ${GITHUB_REF_NAME#v}" \
-            --notes "See CHANGELOG.md." ~/Desktop/iOSMac.ipa ~/Desktop/iOSMac.tipa
+            --notes "See CHANGELOG.md." out/iOSMac.ipa out/iOSMac.tipa

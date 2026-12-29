@@ -16,8 +16,13 @@ cd "$IOS"
 xcodegen generate >/dev/null
 DD="$IOS/build/DerivedData"
 mkdir -p "$IOS/build"
+# Xcode 26 builds it too, without the external display on iOS 27 (ExternalMacDisplay.swift).
+SDK_FLAGS=()
+if [ "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" -lt 27 ]; then
+    SDK_FLAGS=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) IOSMAC_OLD_SDK')
+fi
 xcodebuild -project iOSMac.xcodeproj -scheme iOSMac -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
-    -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > "$DD.buildlog" 2>&1 || {
+    -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" "${SDK_FLAGS[@]}" build > "$DD.buildlog" 2>&1 || {
     # Never package what an older build left behind.
     grep -E "error:|BUILD" "$DD.buildlog" | sort -u
     echo "==> the build failed; nothing packaged" >&2

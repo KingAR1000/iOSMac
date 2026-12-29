@@ -29,7 +29,9 @@ jobs:
         run: if command -v swiftc; then make test-core; fi
   mac:
     name: App and engine (macOS)
-    runs-on: xcode-27
+    # Not xcode-27: GitHub often has no such machine to give, and the check then never runs. Only the iOS 27 external
+    # display is left out here; the IPA workflow builds that.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -37,5 +39,17 @@ jobs:
         run: xcodebuild -version && uname -m
       - name: Compile the app's Swift and the renderer
         run: bash ios/scripts/check_display.sh
+      - name: Compile the engine for iOS
+        if: ${{ !cancelled() }}
+        run: |
+          brew install libslirp pkg-config
+          mkdir -p "$RUNNER_TEMP/deps/include"
+          ln -s "$(brew --prefix libslirp)/include/slirp" "$RUNNER_TEMP/deps/include/slirp"
+          make -k -j4 ios-lib IOS_DEPS="$RUNNER_TEMP/deps"
+          for source in ios/iOSMac/Native/*.c; do
+            xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=17.0 -std=c11 -Wall -Wextra -fblocks \
+              -Icore -Ihost -Idevices -fsyntax-only "$source"
+          done
       - name: Swift tests
+        if: ${{ !cancelled() }}
         run: make test-core test-jit-advice test-identity
