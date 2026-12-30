@@ -1,5 +1,5 @@
-#ifndef HENGEVM_PVG_HASH_H
-#define HENGEVM_PVG_HASH_H
+#ifndef IOSMACVM_PVG_HASH_H
+#define IOSMACVM_PVG_HASH_H
 
 #include <stdint.h>
 

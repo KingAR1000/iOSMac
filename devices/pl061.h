@@ -1,5 +1,5 @@
-#ifndef HENGEVM_PL061_H
-#define HENGEVM_PL061_H
+#ifndef IOSMACVM_PL061_H
+#define IOSMACVM_PL061_H
 
 #include <stdint.h>
 

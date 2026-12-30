@@ -1,0 +1,159 @@
+# .github/workflows/build-iosmac.yml
+#
+# Builds an iOSMac.ipa from your fork's main branch on a GitHub-hosted macOS
+# runner, no Mac needed. Free on a PUBLIC repo: public repos get unlimited
+# minutes on hosted runners, including macOS. On a private repo, macOS minutes
+# bill at 10x, so the free tier's ~2000 min/month is only ~200 macOS minutes.
+#
+# The IPA comes out unsigned with ad-hoc signing (package_ipa.sh's normal
+# output). SideStore/AltStore re-signs it with your certificate on install
+# and keeps the entitlements it can; increased-memory-limit only survives if
+# your certificate carries it, and iOSMac falls back to file-backed guest RAM
+# without it.
+
+name: Build iOSMac IPA
+
+# By hand (Actions tab > Build iOSMac IPA > Run workflow), or by pushing a version tag such as v1.0.0, which also makes
+# a draft release with the files. Pushes to main don't build an IPA.
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "xcode-27 is the full build. The others are easier to get, and lack only the external display on iOS 27."
+        type: choice
+        options: [xcode-27, macos-26, macos-26-intel]
+        default: xcode-27
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  HUSK: ${{ github.workspace }}/Husk
+  # The Makefile takes its slirp headers from IOS_DEPS, not HUSK:
+  #   IOS_DEPS ?= $(HOME)/Documents/Coding/Husk/build/ios-arm64/sysroot
+  # (HUSK is only read by ios/scripts/fetch_deps.sh.)
+  IOS_DEPS: ${{ github.workspace }}/Husk/build/ios-arm64/sysroot
+
+jobs:
+  build:
+    # Xcode 27 image (arm64, GA since Oct 2026). Plain `xcode-27` is a standard
+    # runner, so it's free on public repos; `xcode-27-xlarge` is a paid larger
+    # runner. Table: https://github.com/actions/runner-images#available-images
+    runs-on: ${{ inputs.image || 'xcode-27' }}
+    timeout-minutes: 120
+
+    steps:
+      - name: Check out iOSMac (this fork)
+        uses: actions/checkout@v4
+        with:
+          path: iOSMac
+
+      # fetch_deps.sh copies prebuilt pieces out of a BUILT Husk checkout:
+      # StikJIT.xcframework (vendored in Husk's repo, comes with checkout),
+      # libhusk_rppairing.a (scripts/build_rppairing_ios.sh) and the
+      # libslirp/glib/intl/pcre2 static libs (scripts/build_ios.sh).
+      - name: Check out Husk
+        uses: actions/checkout@v4
+        with:
+          repository: Leviidev/Husk
+          path: Husk
+
+      - name: Cache Husk's sources and prebuilt iOS pieces
+        uses: actions/cache@v4
+        with:
+          path: |
+            Husk/third_party/build
+            Husk/build
+          key: husk-ios-arm64-${{ hashFiles('Husk/scripts/build_ios.sh', 'Husk/scripts/fetch_sources.sh') }}
+
+      - name: Install build tools
+        run: |
+          set -euxo pipefail
+          # Not from Homebrew, which has no built packages for Intel Macs any more and compiles them for an hour.
+          # ninja, cmake and pkgconf are on the images.
+          python3 -m pip install --quiet --break-system-packages meson==1.13.1 packaging
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          command -v ninja pkg-config cmake meson
+          # Runner images ship rustup; add the iOS target if it's missing.
+          rustup target add aarch64-apple-ios || {
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+            rustup target add aarch64-apple-ios
+          }
+
+      # build_ios.sh builds from third_party/build/<name>; the sources are
+      # fetched by fetch_sources.sh, which Husk's own ci_build.sh runs first.
+      - name: Fetch Husk's third-party sources
+        working-directory: Husk
+        run: bash scripts/fetch_sources.sh
+
+      # iOSMac only needs these three sysroot pieces: libffi (a glib dep),
+      # glib (whose meson subprojects also produce libpcre2-8 and libintl),
+      # and libslirp (the guest network). Skip Husk's pixman/libucontext/qemu
+      # stages entirely: that's the Android emulator, minutes instead of an
+      # hour-plus.
+      - name: Build the iOS libraries iOSMac needs
+        working-directory: Husk
+        run: bash scripts/build_ios.sh libffi glib libslirp
+
+      - name: Build Husk's on-device pairing library
+        working-directory: Husk
+        run: bash scripts/build_rppairing_ios.sh
+
+      - name: Copy prebuilt deps into iOSMac
+        working-directory: iOSMac
+        run: zsh ios/scripts/fetch_deps.sh
+
+      - name: Build the restore stack (libirecovery, usbmuxd, idevicerestore)
+        working-directory: iOSMac
+        run: zsh tools/build_ios_restore.sh
+
+      - name: Build the engine
+        working-directory: iOSMac
+        run: make ios-lib
+
+      - name: Package iOSMac.ipa
+        working-directory: iOSMac
+        run: zsh ios/scripts/package_ipa.sh
+
+      - name: Upload iOSMac.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: iOSMac-ipa-${{ github.sha }}
+          path: /Users/runner/Desktop/iOSMac.ipa
+          if-no-files-found: error
+
+      - name: Package iOSMac.tipa
+        working-directory: iOSMac
+        run: zsh ios/scripts/package_ipa.sh --trollstore
+
+      - name: Upload iOSMac.tipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: iOSMac-tipa-${{ github.sha }}
+          path: /Users/runner/Desktop/iOSMac.tipa
+          if-no-files-found: error
+
+  # A draft: read it through and publish it, then run tools/update-source.py so SideStore and AltStore see it.
+  # A job of its own, so that nothing the build runs can write to the repository.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "iOSMac ${GITHUB_REF_NAME#v}" \
+            --notes "See CHANGELOG.md." out/iOSMac.ipa out/iOSMac.tipa

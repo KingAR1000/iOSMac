@@ -1,0 +1,59 @@
+{
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "l0",
+          "glass": true,
+          "image-name": "l0.png"
+        }
+      ],
+      "translucency": {
+        "value": 0.5,
+        "enabled": false
+      },
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.55
+      }
+    },
+    {
+      "translucency": {
+        "enabled": true,
+        "value": 0.3
+      },
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.55
+      },
+      "layers": [
+        {
+          "name": "l1",
+          "glass": true,
+          "image-name": "l1.png"
+        }
+      ]
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  },
+  "fill": {
+    "orientation": {
+      "start": {
+        "x": 0.5,
+        "y": 0
+      },
+      "stop": {
+        "x": 0.5,
+        "y": 1
+      }
+    },
+    "linear-gradient": [
+      "display-p3:0.29000,0.17000,0.84000,1.00000",
+      "display-p3:0.11000,0.06000,0.32000,1.00000"
+    ]
+  }
+}

@@ -1,0 +1,58 @@
+# Checks every push: what can be tested without a Mac on Linux, and the app and engine compiled on a Mac.
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Portable tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libslirp
+        run: sudo apt-get update -q && sudo apt-get install -y -q libslirp-dev libglib2.0-dev pkg-config
+      - name: C tests, with the address and undefined-behaviour checks
+        run: make -j4 test-portable
+      - name: The app's logic (Swift is on the image)
+        run: if command -v swiftc; then make test-core; fi
+  mac:
+    name: App and engine (macOS)
+    # An Intel Mac compiles for iOS as well, and GitHub has them to give: jobs for its arm64 images (xcode-27, macos-26)
+    # were cancelled unstarted for want of a machine. Only the iOS 27 external display is left out with this Xcode.
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versions
+        run: xcodebuild -version && uname -m
+      - name: Compile the app's Swift and the renderer
+        run: bash ios/scripts/check_display.sh
+      - name: Compile the engine for iOS
+        if: ${{ !cancelled() }}
+        run: |
+          # libslirp's two headers are all that compiling needs of it.
+          H="$RUNNER_TEMP/deps/include/slirp" S=https://gitlab.freedesktop.org/slirp/libslirp/-/raw/v4.9.1/src
+          mkdir -p "$H"
+          curl -fsSL --retry 3 -o "$H/libslirp.h" "$S/libslirp.h"
+          echo "2c95e3ae9780c1fdc9f6558f07d6d85a218c7f1342a0a36e44d653da37e41832  $H/libslirp.h" | shasum -a 256 -c
+          curl -fsSL --retry 3 "$S/libslirp-version.h.in" | sed 's/@SLIRP_MAJOR_VERSION@/4/; s/@SLIRP_MINOR_VERSION@/9/; s/@SLIRP_MICRO_VERSION@/1/; s/@SLIRP_VERSION_STRING@/"4.9.1"/' > "$H/libslirp-version.h"
+          make -k -j4 ios-lib IOS_DEPS="$RUNNER_TEMP/deps"
+          for source in ios/iOSMac/Native/*.c; do
+            xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=17.0 -std=c11 -Wall -Wextra -fblocks \
+              -Icore -Ihost -Idevices -fsyntax-only "$source"
+          done
+      - name: Swift tests
+        if: ${{ !cancelled() }}
+        run: make test-core test-jit-advice test-identity

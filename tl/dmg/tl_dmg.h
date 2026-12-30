@@ -1,5 +1,5 @@
-#ifndef HENGE_TL_DMG_H
-#define HENGE_TL_DMG_H
+#ifndef IOSMAC_TL_DMG_H
+#define IOSMAC_TL_DMG_H
 
 #include <stddef.h>
 #include <stdint.h>

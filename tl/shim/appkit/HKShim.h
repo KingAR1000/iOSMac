@@ -1,4 +1,4 @@
-/* Henge's AppKit: the AppKit a Mac app sees when it runs inside Henge on iOS, without macOS.
+/* iOSMac's AppKit: the AppKit a Mac app sees when it runs inside iOSMac on iOS, without macOS.
    Built only on what iOS has too (Foundation, CoreGraphics, CoreText, QuartzCore, ImageIO, IOSurface), never on
    UIKit or AppKit, so the same code runs in the Mac test runner (tl/tools/tlios) and in the iOS app.
 
@@ -9,8 +9,8 @@
 
    Unimplemented messages to these classes are logged once and answer nil/0 (HKShimObject), so an app gets as far as
    it can and the log says what to write next. */
-#ifndef HENGE_HK_SHIM_H
-#define HENGE_HK_SHIM_H
+#ifndef IOSMAC_HK_SHIM_H
+#define IOSMAC_HK_SHIM_H
 
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
@@ -364,7 +364,7 @@ void hk_add_fallback(Class cls);
 + (id)addLocalMonitorForEventsMatchingMask:(NSEventMask)mask handler:(NSEvent * (^)(NSEvent *))handler;
 + (id)addGlobalMonitorForEventsMatchingMask:(NSEventMask)mask handler:(void (^)(NSEvent *))handler;
 + (void)removeMonitor:(id)monitor;
-/* Henge: an event with every field given (the presenter's input). */
+/* iOSMac: an event with every field given (the presenter's input). */
 + (NSEvent *)hk_eventWithType:(NSEventType)type window:(NSWindow *)window location:(NSPoint)location
                     modifiers:(NSEventModifierFlags)flags clickCount:(NSInteger)clicks button:(NSInteger)button;
 - (NSEvent *)hk_withDeltaX:(CGFloat)dx deltaY:(CGFloat)dy precise:(BOOL)precise phase:(NSEventPhase)phase;
@@ -443,7 +443,7 @@ int NSApplicationMain(int argc, const char *argv[]);
 - (NSRect)convertRectToBacking:(NSRect)rect;
 @end
 
-/* The app's bundle (the loader adopts it for the app's own code only): what Henge's AppKit reads for the app. */
+/* The app's bundle (the loader adopts it for the app's own code only): what iOSMac's AppKit reads for the app. */
 NSBundle *hk_app_bundle(void);
 
 /* ---- the presenter: who shows the windows and feeds input (iOS app, or the Mac runner) ---- */
@@ -460,7 +460,7 @@ const HKPresenter *hk_presenter(void);
 
 /* Input from the presenter, in the window's coordinates (points, origin bottom left as AppKit's). Any thread: the
    event is posted to the application's queue. */
-/* Menus that pop up, drawn and tracked by Henge (HKMenu.m). */
+/* Menus that pop up, drawn and tracked by iOSMac (HKMenu.m). */
 void hk_menu_context(NSMenu *menu, NSEvent *event, NSView *view);
 BOOL hk_menu_positioned(NSMenu *menu, NSMenuItem *item, NSPoint location, NSView *view);
 void hk_menu_cell_click(id cell, NSRect frame, NSView *view);
@@ -473,7 +473,7 @@ void hk_post_key(NSWindow *window, NSEventType type, unsigned short keycode, NSS
 /* The application's windows that are on screen, back to front. */
 NSArray<NSWindow *> *hk_visible_windows(void);
 
-/* ---- binding: what Henge's AppKit answers for a symbol a program imports from AppKit (and the Mac-only C
+/* ---- binding: what iOSMac's AppKit answers for a symbol a program imports from AppKit (and the Mac-only C
    libraries handled here: Carbon, ApplicationServices, CoreVideo's display link, CoreGraphics's displays) ---- */
 void *hk_lookup(const char *install_name, const char *symbol);
 

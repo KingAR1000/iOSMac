@@ -24,6 +24,17 @@
 #include <time.h>
 #include <unistd.h>
 
+#if !SLIRP_CHECK_VERSION(4, 9, 0) /* the names before it had Windows' sockets in mind */
+typedef int slirp_os_socket;
+typedef ssize_t slirp_ssize_t;
+#define register_poll_socket register_poll_fd
+#define unregister_poll_socket unregister_poll_fd
+#define slirp_pollfds_fill_socket slirp_pollfds_fill
+#define CONFIG_VERSION 4
+#else
+#define CONFIG_VERSION 6 /* below 6 it calls the old register_poll_fd, which we leave unset */
+#endif
+
 #define QUEUE 512
 #define MAX_FRAME 65550
 #define MAX_TIMERS 64
@@ -66,12 +77,45 @@ void hv_net_set_share_socket(const char *path) {
     snprintf(share_socket, sizeof share_socket, "%s", path ? path : "");
 }
 
+static char forwards[512];
+
+void hv_net_set_forwards(const char *spec) { snprintf(forwards, sizeof forwards, "%s", spec ? spec : ""); }
+
+int hv_net_parse_forwards(const char *spec, HvNetForward *out, int max) {
+    int n = 0;
+    for (const char *p = spec; p && *p && n < max;) {
+        size_t len = strcspn(p, ", ");
+        char item[32], extra;
+        HvNetForward f = {0};
+        unsigned host, guest;
+        if (len && len < sizeof item) {
+            memcpy(item, p, len);
+            item[len] = 0;
+            const char *ports = item;
+            if (*ports == '*') f.lan = 1, ports++;
+            if (sscanf(ports, "%5u:%5u%c", &host, &guest, &extra) == 2 && host && guest && host < 65536 && guest < 65536) {
+                f.host_port = (uint16_t)host, f.guest_port = (uint16_t)guest;
+                int taken = 0;
+                for (int i = 0; i < n; i++) taken |= out[i].host_port == f.host_port;
+                if (!taken) out[n++] = f;
+            }
+        }
+        p += len;
+        p += strspn(p, ", ");
+    }
+    return n;
+}
+
 static int push(Queue *q, const uint8_t *data, uint32_t len) {
     pthread_mutex_lock(&q->mu);
     int ok = q->tail - q->head < QUEUE;
     if (ok) {
         Frame *f = &q->f[q->tail % QUEUE];
         f->data = malloc(len);
+        if (!f->data) { /* a frame lost, as on any network */
+            pthread_mutex_unlock(&q->mu);
+            return 0;
+        }
         memcpy(f->data, data, len);
         f->len = len;
         q->tail++;
@@ -118,7 +162,7 @@ static slirp_ssize_t send_packet(const void *buf, size_t len, void *opaque) {
 
 static void guest_error(const char *msg, void *opaque) {
     (void)opaque;
-    fprintf(stderr, "hengevm: net: %s\n", msg);
+    fprintf(stderr, "iosmacvm: net: %s\n", msg);
 }
 
 static int64_t clock_get_ns(void *opaque) {
@@ -293,31 +337,32 @@ int hv_net_attach(HvMachine *m, HvVirtioNet *n) {
     fcntl(wake_pipe[1], F_SETFL, O_NONBLOCK);
     SlirpConfig cfg;
     memset(&cfg, 0, sizeof cfg);
-    cfg.version = 6; /* below 6 it calls the old register_poll_fd, which we leave unset */
+    cfg.version = CONFIG_VERSION;
     cfg.in_enabled = true;
     inet_pton(AF_INET, "10.0.2.0", &cfg.vnetwork);
     inet_pton(AF_INET, "255.255.255.0", &cfg.vnetmask);
     inet_pton(AF_INET, "10.0.2.2", &cfg.vhost);
     inet_pton(AF_INET, "10.0.2.15", &cfg.vdhcp_start);
     inet_pton(AF_INET, "10.0.2.3", &cfg.vnameserver);
-    cfg.vhostname = "hengevm";
+    cfg.vhostname = "iosmacvm";
     cfg.if_mtu = 1500;
     cfg.if_mru = 1500;
     slirp = slirp_new(&cfg, &callbacks, NULL);
     if (!slirp) { hv_net_detach(); return -1; }
-    if (getenv("HV_NET_FWD")) { /* debugging: "hostport:guestport", from this Mac's loopback into the guest */
-        int hp, gp;
+    HvNetForward fwd[HV_NET_FORWARDS];
+    int nfwd = hv_net_parse_forwards(getenv("HV_NET_FWD") ? getenv("HV_NET_FWD") : forwards, fwd, HV_NET_FORWARDS);
+    for (int i = 0; i < nfwd; i++) {
         struct in_addr h, g;
-        if (sscanf(getenv("HV_NET_FWD"), "%d:%d", &hp, &gp) == 2) {
-            inet_pton(AF_INET, "127.0.0.1", &h);
-            inet_pton(AF_INET, "10.0.2.15", &g);
-            if (slirp_add_hostfwd(slirp, 0, h, hp, g, gp) != 0) fprintf(stderr, "hengevm: no forward for port %d\n", hp);
-        }
+        inet_pton(AF_INET, fwd[i].lan ? "0.0.0.0" : "127.0.0.1", &h);
+        inet_pton(AF_INET, "10.0.2.15", &g);
+        int bad = slirp_add_hostfwd(slirp, 0, h, fwd[i].host_port, g, fwd[i].guest_port) != 0;
+        fprintf(stderr, "iosmacvm: net: port %d here %s the guest's port %d%s\n", fwd[i].host_port, bad ? "could not be opened for" : "is",
+                fwd[i].guest_port, fwd[i].lan ? " (open to the local network)" : "");
     }
     if (share_socket[0]) { /* 10.0.2.4:80 is the shared folder and clipboard: see share.c */
         struct in_addr addr;
         inet_pton(AF_INET, HV_SHARE_ADDR, &addr);
-        if (slirp_add_unix(slirp, share_socket, &addr, 80) != 0) fprintf(stderr, "hengevm: net: no route to the shared folder\n");
+        if (slirp_add_unix(slirp, share_socket, &addr, 80) != 0) fprintf(stderr, "iosmacvm: net: no route to the shared folder\n");
     }
     net = n;
     n->transmit = transmit;

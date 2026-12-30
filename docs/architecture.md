@@ -1,9 +1,12 @@
-# How Henge works
+# How iOSMac works
 
 A virtual Mac without a hypervisor: arm64 guest code runs through an arm64-to-arm64
 JIT instead of hardware virtualization, so the same engine can run on iOS, where
 apps have no hypervisor access. The engine is built and tested on the Mac
-(`build/hengevm`) and linked into the iPhone app (`make ios-lib`).
+(`build/iosmacvm`) and linked into the iPhone app (`make ios-lib`).
+
+The engine is [Henge](https://github.com/Leviidev/Henge)'s, by Leviidev; what iOSMac adds is below under
+Snapshots, Ports and Giving space back.
 
 The guest's terminal power requests and iOS session cleanup are described in
 [Guest shutdown](guest-shutdown.md).
@@ -17,7 +20,8 @@ The guest's terminal power requests and iOS session cleanup are described in
 - `host/`: what runs around the engine (memory, JIT region, disk files, the
   install and USB shims, and the Mac's command-line tool).
 - `ios/`: the iPhone app. See [ios/README.md](../ios/README.md).
-- `tests/`: instruction-level and block-level tests that run on the Mac.
+- `tests/`: instruction-level and block-level tests that run on the Mac, and tests of the
+  host code and the app's logic that run on Linux too (`make test-portable test-core`).
 - `third_party/`: the restore stack, from upstream sources. See
   [licensing.md](licensing.md).
 
@@ -76,7 +80,7 @@ The format follows the Linux kernel's
 The first code a virtual Mac runs is Apple's AVPBooter, which starts macOS or, for an
 install, waits in DFU mode. It lives in macOS's system image, and since macOS 15 those are
 encrypted, but the one in Apple's macOS 14.6.1 restore image is not, and its ROM runs later
-versions. `ios/Henge/BootROM.swift` fetches it from Apple: the file is part of one
+versions. `ios/iOSMac/BootROM.swift` fetches it from Apple: the file is part of one
 compressed block of that image, so one request of under a megabyte gets all of it. It then
 checks the result against a SHA-256 hash. Nothing is decrypted.
 
@@ -108,14 +112,37 @@ macOS keys some hardware decisions off `hw.model`.
 `host/share.c` is a small WebDAV server, because macOS has a WebDAV client built in. The
 guest reaches it at 10.0.2.4, which the user-mode network hands to a Unix socket in the
 app's storage: no TCP port is open, so other apps on the device can't reach it. Under
-`/.henge/` it also has the clipboard and what it takes to install `tools/henge-agent.m`, a
-small helper that runs inside macOS as a LaunchAgent, mounts the folder at `~/Henge` and
+`/.iosmac/` it also has the clipboard and what it takes to install `tools/iosmac-agent.m`, a
+small helper that runs inside macOS as a LaunchAgent, mounts the folder at `~/iOSMac` and
 follows the clipboard. The app types the set up command but never presses Return: it can't
 see what has the keyboard on the Mac.
 
+## Snapshots
+
+A snapshot is a folder in the Mac's own (`snapshots/`) with clones of its disk and
+auxiliary storage. APFS clones share every block until one side writes to it, so taking one
+is instant, and nothing is ever copied in full: where a clone is refused, the snapshot fails.
+Going back clones the snapshot's files beside the Mac's first, then writes `restore.commit`,
+then swaps them in. With the marker there, the next launch finishes the swap; without it,
+the Mac is as it was (`ios/iOSMac/Core/Snapshots.swift`, tested by `tests/test_core.swift`).
+
+## Ports
+
+`hv_net_set_forwards` takes rules such as `2222:22,*8080:80` before a Mac starts and gives them
+to libslirp once its network is up. A rule listens on the device's loopback address, or with
+a `*` on every address (`host/net_slirp.c`).
+
+## Giving space back
+
+The guest's disk has no discard, so what macOS frees stays allocated in the disk file. The
+Details page types a command that runs a script from the shared folder's server: it fills the
+Mac's free space with files of zeros and deletes them, while `hv_disk_reclaim` is on and turns
+writes of zeros into holes (`host/disk.c`). It tries a small piece first and stops if nothing
+came back.
+
 ## Installing macOS (no Mac needed)
 
-`hengevm --install IPSW` (and the iOS app's Install macOS) install macOS on a
+`iosmacvm --install IPSW` (and the iOS app's Install macOS) install macOS on a
 blank machine the way Virtualization.framework's installer does: the boot ROM
 starts in DFU mode (cfg `run_installer`) and shows up as a USB device, and a
 standard restore runs over that link. Apple's signing server personalizes the

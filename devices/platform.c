@@ -36,7 +36,7 @@ static size_t serial_value(char c) {
     return 0;
 }
 
-/* The Macs a Henge Mac can credibly claim to be: models macOS recognises, desktops only (see
+/* The Macs an iOSMac Mac can credibly claim to be: models macOS recognises, desktops only (see
    above), each with the product name and chip its System Information shows. A profile is picked
    from the ECID, so a machine keeps the same Mac across boots; the identifiers fit the firmware's
    model slot (`host/dt_fixup.c` refuses longer ones). */

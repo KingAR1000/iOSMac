@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The Mac window breaking out of it, and the pointer: Icon Composer's front layer (l0.png). -->
+  <defs>
+    <linearGradient id="win" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#ECE8FF"/></linearGradient>
+    <linearGradient id="desk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF8A5B"/><stop offset=".55" stop-color="#E0529C"/><stop offset="1" stop-color="#7A4DF3"/></linearGradient>
+    <clipPath id="pane"><rect x="196" y="410" width="632" height="318" rx="38"/></clipPath>
+  </defs>
+  <rect x="164" y="312" width="696" height="448" rx="70" fill="url(#win)"/>
+  <circle cx="226" cy="361" r="19" fill="#FF6A5C"/><circle cx="284" cy="361" r="19" fill="#FFC23D"/><circle cx="342" cy="361" r="19" fill="#38D26A"/>
+  <rect x="196" y="410" width="632" height="318" rx="38" fill="url(#desk)"/>
+  <g clip-path="url(#pane)">
+    <path d="M196 640 C330 560 430 690 560 620 S760 560 828 600 V760 H196Z" fill="#fff" opacity=".18"/>
+    <path d="M196 690 C340 620 480 740 620 676 S780 640 828 660 V760 H196Z" fill="#fff" opacity=".22"/>
+  </g>
+  <path d="M548 470 L548 742 L612 684 L654 780 L706 757 L664 663 L750 657 Z" fill="#fff" stroke="#1B1147" stroke-width="22" stroke-linejoin="round"/>
+</svg>

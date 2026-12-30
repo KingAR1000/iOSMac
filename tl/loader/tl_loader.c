@@ -1,4 +1,4 @@
-/* Henge's Mach-O loader for the Mac-app translation layer. See tl_loader.h. */
+/* iOSMac's Mach-O loader for the Mac-app translation layer. See tl_loader.h. */
 #include "tl_loader.h"
 
 #include <dlfcn.h>
@@ -709,7 +709,7 @@ static int is_ldp_sp(uint32_t i) { return (i & 0xFC4003E0u) == 0xA84003E0u; }
    (ForIsolate: "Assertion failed: (data.first) != nullptr"). So the platform's GetForegroundTaskRunner and
    IdleTasksEnabled are taken over in its vtable: an isolate Node registered (through the vtable's RegisterIsolate,
    or one used on the main thread, where Node's own runs) gets Node's answer as before; any other gets a task runner
-   of Henge's that takes no tasks (V8 then garbage-collects as allocation goes, without its scheduled steps) and no
+   of iOSMac's that takes no tasks (V8 then garbage-collects as allocation goes, without its scheduled steps) and no
    idle tasks. The vtables are found by their exported names and each slot is checked against the exported
    function before it is changed. */
 void *tl_np_gftr, *tl_np_fallback[2];
@@ -757,7 +757,7 @@ static int np_ite(void *self, void *iso) {
     return ((int (*)(void *, void *))g_np_ite)(self, iso);
 }
 
-/* GetForegroundTaskRunner returns a std::shared_ptr through x8: Node's for a known isolate, else Henge's. */
+/* GetForegroundTaskRunner returns a std::shared_ptr through x8: Node's for a known isolate, else iOSMac's. */
 void tl_np_gftr_thunk(void);
 __asm__(".text\n.p2align 2\n"
         "_tl_np_gftr_thunk:\n"
@@ -781,7 +781,7 @@ __asm__(".text\n.p2align 2\n"
         "  stp x9, x10, [x8]\n"
         "  ret\n");
 
-/* Henge's task runner: v8::TaskRunner's slots in V8's order (IdleTasksEnabled, NonNestableTasksEnabled,
+/* iOSMac's task runner: v8::TaskRunner's slots in V8's order (IdleTasksEnabled, NonNestableTasksEnabled,
    NonNestableDelayedTasksEnabled, two destructors, PostTaskImpl, PostNonNestableTaskImpl, PostDelayedTaskImpl,
    PostNonNestableDelayedTaskImpl, PostIdleTaskImpl). A task comes as a pointer to the caller's unique_ptr, which the
    caller destroys: leaving it there drops the task. Its shared_ptr's count starts too high ever to reach zero. */
@@ -823,7 +823,7 @@ static void node_platform_fixups(TlImage *im) {
     np_slot(slots, 64, ur, (void *)np_unreg, &o[4]);
     tl_np_gftr = o[0], g_np_ite = o[1], g_np_reg_loop = o[2], g_np_reg_dlg = o[3], g_np_unreg = o[4];
     tl_np_fallback[0] = g_np_runner, tl_np_fallback[1] = &g_np_ctrl;
-    tl_log("node::NodePlatform in %s: isolates it does not know get a task runner of Henge's (one process)", im->path);
+    tl_log("node::NodePlatform in %s: isolates it does not know get a task runner of iOSMac's (one process)", im->path);
 }
 
 static void chromium_fixups(TlImage *im) {
@@ -1474,7 +1474,7 @@ static TlImage *load_one(const char *path, char *err, size_t errlen) {
 }
 
 /* A started process's copy of a library keeps only the categories on its own classes: one on a class the process
-   shares (Foundation's, Henge's AppKit's, the first copy's) would re-point that class's methods at this copy's code
+   shares (Foundation's, iOSMac's AppKit's, the first copy's) would re-point that class's methods at this copy's code
    and globals, under the program that already uses them. Such a category's class is cleared, which the runtime
    skips (as for a weak class that is missing); the copy's calls reach the program's copy of the same methods. */
 static void keep_own_categories(TlImage *im) {
@@ -1679,9 +1679,9 @@ static void *rt_dlopen(const char *path, int mode) {
     char buf[PATH_MAX];
     const char *host_path = g_host->map_install_name ? g_host->map_install_name(path, buf, sizeof buf) : path;
     if (!host_path && strstr(path, "/OpenGL.framework/") && g_host->shim_lookup) {
-        /* OpenGL opened by path (SDL loads libGL.dylib, GLFW the framework): the host has none, Henge's AppKit
+        /* OpenGL opened by path (SDL loads libGL.dylib, GLFW the framework): the host has none, iOSMac's AppKit
            provides its functions; dlsym on this handle finds them there. */
-        if (g_host->verbose) tl_log("dlopen %s: Henge's OpenGL", path);
+        if (g_host->verbose) tl_log("dlopen %s: iOSMac's OpenGL", path);
         return (void *)&g_opengl_handle;
     }
     if (!host_path) {
@@ -2107,7 +2107,7 @@ static char ***rt__NSGetEnviron(void) {
     return p ? &p->envp : _NSGetEnviron();
 }
 
-/* Seatbelt: a program sandboxing "itself" here would sandbox the whole app (and Henge); iOS apps are sandboxed
+/* Seatbelt: a program sandboxing "itself" here would sandbox the whole app (and iOSMac); iOS apps are sandboxed
    already and cannot change it. Every call succeeds and does nothing. */
 static int rt_sandbox_ok(void) {
     static int said;
@@ -2370,7 +2370,7 @@ static pid_t rt_audit_token_to_pid(audit_token_t token) {
 }
 
 /* A program's crash reporter (Breakpad, Crashpad) taking the task's exception ports would take every thread's
-   faults, Henge's included, and freeze the app writing its dump. The program's own threads may set theirs. */
+   faults, iOSMac's included, and freeze the app writing its dump. The program's own threads may set theirs. */
 static kern_return_t rt_task_set_exception_ports(mach_port_t task, unsigned mask, mach_port_t port, int behavior, int flavor) {
     static int said;
     if (!said++) tl_log("the program asked for the app's exception ports (ignored)");
@@ -2539,7 +2539,7 @@ static int rt_pclose(FILE *f) {
     return pclose(f);
 }
 
-/* For the host's NSTask (Henge's AppKit): a tool answered here writes its output to out_fd and ends at once (0);
+/* For the host's NSTask (iOSMac's AppKit): a tool answered here writes its output to out_fd and ends at once (0);
    a program of the app's own starts as a process inside (its pid); anything else is refused (-1). */
 pid_t tl_task_launch(const char *path, char *const argv[], int out_fd, const void *caller) {
     char out[256];
@@ -3026,7 +3026,7 @@ static kern_return_t rt_bootstrap_refused(void) {
    (TISCopyCurrentKeyboardLayoutInputSource, kTISPropertyUnicodeKeyLayoutData, LMGetKbdType): iOS has no such
    bundle, and on the Mac test the real one must not answer either (it works only with the real AppKit). So the
    identifier answers a bundle that is always there (CoreFoundation's), and names looked up in it are answered by
-   Henge's Carbon stand-ins first. */
+   iOSMac's Carbon stand-ins first. */
 #include <CoreFoundation/CoreFoundation.h>
 static CFBundleRef g_hitoolbox;
 static const char *const g_hitoolbox_name =

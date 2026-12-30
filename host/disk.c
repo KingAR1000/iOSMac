@@ -1,11 +1,12 @@
-#include <fcntl.h>
-#include <errno.h>
 #include "../core/machine.h"
 #include "disk.h"
 
+#include <errno.h>
 #include <fcntl.h>
-#include <sys/stat.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define DISK_IO_CHUNK (128u << 20)
@@ -59,11 +60,41 @@ int hv_disk_read(HvDisk *d, uint64_t off, void *buf, uint64_t len) {
     return 0;
 }
 
+/* Giving space back. The guest frees blocks without saying so, so its disk file only grows. While this is on (the
+   reclaim script in share.c, which fills the Mac's free space with zeros and deletes them again) blocks of zeros
+   become holes in the file instead of being written. Off otherwise: looking for zeros in every write isn't free. */
+#define HOLE 4096u
+static int64_t reclaim_until; /* CLOCK_MONOTONIC seconds, so a script that is killed doesn't leave it on; 0: off */
+static uint64_t reclaimed;
+
+static int64_t seconds(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + 1;
+}
+
+void hv_disk_reclaim(int on) { __atomic_store_n(&reclaim_until, on ? seconds() + 2 * 3600 : 0, __ATOMIC_RELAXED); }
+uint64_t hv_disk_reclaimed(void) { return __atomic_load_n(&reclaimed, __ATOMIC_RELAXED); }
+
+/* Makes the whole blocks of this write a hole if they are all zeros. 1 if it did, and the write is done. */
+static int write_hole(HvDisk *d, uint64_t at, const uint8_t *p, uint64_t len) {
+    int64_t until = __atomic_load_n(&reclaim_until, __ATOMIC_RELAXED);
+    if (!until || !len || (at | len) % HOLE || p[0] || memcmp(p, p + 1, len - 1) || seconds() > until) return 0;
+    fpunchhole_t hole = {.fp_offset = (off_t)at, .fp_length = (off_t)len};
+    if (fcntl(d->fd, F_PUNCHHOLE, &hole) == -1) return 0; /* not on this volume: write the zeros */
+    __atomic_fetch_add(&reclaimed, len, __ATOMIC_RELAXED);
+    return 1;
+}
+
 int hv_disk_write(HvDisk *d, uint64_t off, const void *buf, uint64_t len) {
     if (d->readonly || off > d->size || len > d->size - off) return -1;
     const uint8_t *p = buf;
     while (len) {
         size_t count = len > DISK_IO_CHUNK ? DISK_IO_CHUNK : (size_t)len;
+        if (write_hole(d, d->offset + off, p, count)) {
+            p += count, off += count, len -= count;
+            continue;
+        }
         ssize_t n = pwrite(d->wfd >= 0 ? d->wfd : d->fd, p, count, (off_t)(d->offset + off));
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) return -1;

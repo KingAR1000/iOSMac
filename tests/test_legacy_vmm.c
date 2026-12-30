@@ -1,5 +1,5 @@
 /* host/legacy_vmm_policy.c: the verified vmm-present handler shape and the process policy, on
-   fixtures instead of a kernel. From liukaixiang817/Henge's codex/icloud-macos15-26-27. */
+   fixtures instead of a kernel. From liukaixiang817/iOSMac's codex/icloud-macos15-26-27. */
 #include "legacy_vmm.h"
 
 #include <stdio.h>

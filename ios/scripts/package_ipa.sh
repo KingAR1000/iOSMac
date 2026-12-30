@@ -1,7 +1,7 @@
 #!/bin/zsh
-# Builds Henge for iOS and writes ~/Desktop/Henge.ipa (or ~/Desktop/Henge.tipa with --trollstore).
+# Builds iOSMac for iOS and writes ~/Desktop/iOSMac.ipa (or ~/Desktop/iOSMac.tipa with --trollstore).
 # Unsigned build, then signed ad hoc inside out with the entitlements file named by the
-# HENGE_ENTITLEMENTS environment variable (default Henge/Henge.entitlements), as Husk's
+# IOSMAC_ENTITLEMENTS environment variable (default iOSMac/iOSMac.entitlements), as Husk's
 # package_ipa.sh does: the sideloader (SideStore, AltStore, Impactor) re-signs it
 # with the user's own certificate and keeps the entitlements it can.
 # --trollstore strips the entitlements TrollStore bans under PPL/TXM.
@@ -9,24 +9,29 @@ set -e
 IOS="$(cd "$(dirname "$0")/.." && pwd)"
 TROLLSTORE=false
 [ "$1" = "--trollstore" ] && TROLLSTORE=true
-OUT="${HENGE_IPA_OUT:-$HOME/Desktop/Henge.ipa}" # HENGE_IPA_OUT: somewhere else (a trial build that must not replace the one on the Desktop)
-[ "$TROLLSTORE" = true ] && OUT="$HOME/Desktop/Henge.tipa"
+OUT="${IOSMAC_IPA_OUT:-$HOME/Desktop/iOSMac.ipa}" # IOSMAC_IPA_OUT: somewhere else (a trial build that must not replace the one on the Desktop)
+[ "$TROLLSTORE" = true ] && OUT="$HOME/Desktop/iOSMac.tipa"
 [ -d "$IOS/deps/StikJIT.xcframework" ] || "$IOS/scripts/fetch_deps.sh"
 cd "$IOS"
 xcodegen generate >/dev/null
 DD="$IOS/build/DerivedData"
 mkdir -p "$IOS/build"
-xcodebuild -project Henge.xcodeproj -scheme Henge -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
-    -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > "$DD.buildlog" 2>&1 || {
+# Xcode 26 builds it too, without the external display on iOS 27 (ExternalMacDisplay.swift).
+SDK_FLAGS=()
+if [ "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" -lt 27 ]; then
+    SDK_FLAGS=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) IOSMAC_OLD_SDK')
+fi
+xcodebuild -project iOSMac.xcodeproj -scheme iOSMac -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+    -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" "${SDK_FLAGS[@]}" build > "$DD.buildlog" 2>&1 || {
     # Never package what an older build left behind.
     grep -E "error:|BUILD" "$DD.buildlog" | sort -u
     echo "==> the build failed; nothing packaged" >&2
     exit 1
 }
 grep -E "BUILD" "$DD.buildlog" || true
-APP="$DD/Build/Products/Release-iphoneos/Henge.app"
+APP="$DD/Build/Products/Release-iphoneos/iOSMac.app"
 rc=0
-for f in "$APP/Henge" "$APP/henge-jit.js" "$APP/PlugIns/HengeJITHelper.appex/HengeJITHelper" \
+for f in "$APP/iOSMac" "$APP/iosmac-jit.js" "$APP/PlugIns/IOSMacJITHelper.appex/IOSMacJITHelper" \
          "$APP/Frameworks/StikJIT.framework/StikJIT" "$APP/Frameworks/StikJIT.framework/Info.plist"; do
     if [ -f "$f" ]; then printf "  ok       %s\n" "${f#$APP/}"; else echo "  MISSING  ${f#$APP/}" >&2; rc=1; fi
 done
@@ -37,13 +42,13 @@ trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/Payload"
 cp -R "$APP" "$STAGE/Payload/"
 ENT="$STAGE/entitlements.plist"
-# HENGE_ENTITLEMENTS picks another file, as for xcodebuild (Henge/Henge.personal.entitlements for a free team).
-cp "$IOS/${HENGE_ENTITLEMENTS:-Henge/Henge.entitlements}" "$ENT"
+# IOSMAC_ENTITLEMENTS picks another file, as for xcodebuild (iOSMac/iOSMac.personal.entitlements for a free team).
+cp "$IOS/${IOSMAC_ENTITLEMENTS:-iOSMac/iOSMac.entitlements}" "$ENT"
 BANNED_KEYS=("com.apple.private.cs.debugger" "dynamic-codesigning" "com.apple.private.skip-library-validation")
 if [ "$TROLLSTORE" = true ]; then for k in "${BANNED_KEYS[@]}"; do plutil -remove "$k" "$ENT" 2>/dev/null || true; done; fi
-SAPP="$STAGE/Payload/Henge.app"
-plutil -insert HengeBuildCommit -string "$(git -C "$IOS/.." rev-parse --short=12 HEAD 2>/dev/null || echo unknown)" "$SAPP/Info.plist"
-plutil -insert HengeBuildDate -string "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$SAPP/Info.plist"
+SAPP="$STAGE/Payload/iOSMac.app"
+plutil -insert IOSMacBuildCommit -string "$(git -C "$IOS/.." rev-parse --short=12 HEAD 2>/dev/null || echo unknown)" "$SAPP/Info.plist"
+plutil -insert IOSMacBuildDate -string "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$SAPP/Info.plist"
 # Apple's boot ROM is fetched on the device (BootROM.swift) and must never ship. An older build folder can still
 # hold a copy from when the app bundled it, so it goes, and nothing is packaged if any is left.
 rm -f "$SAPP/AVPBooter.vmapple2.bin"

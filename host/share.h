@@ -1,5 +1,5 @@
-#ifndef HENGEVM_SHARE_H
-#define HENGEVM_SHARE_H
+#ifndef IOSMACVM_SHARE_H
+#define IOSMACVM_SHARE_H
 
 #include <stddef.h>
 

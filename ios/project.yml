@@ -1,6 +1,6 @@
-name: Henge
+name: iOSMac
 options:
-  bundleIdPrefix: com.henge
+  bundleIdPrefix: com.kingar1000
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
@@ -8,10 +8,10 @@ options:
 settings:
   base:
     # The app and its JIT helper follow this together (the helper's id sits under the app's).
-    HENGE_BUNDLE_IDENTIFIER: com.henge.app
+    IOSMAC_BUNDLE_IDENTIFIER: com.kingar1000.iosmac
     # The app's entitlements file. Override on the xcodebuild command line (the JIT helper doesn't use it, so a
     # personal team can sign the app with fewer entitlements without touching the helper).
-    HENGE_ENTITLEMENTS: Henge/Henge.entitlements
+    IOSMAC_ENTITLEMENTS: iOSMac/iOSMac.entitlements
     ARCHS: arm64
     ONLY_ACTIVE_ARCH: YES
     ENABLE_BITCODE: NO
@@ -21,35 +21,35 @@ settings:
     CLANG_C_LANGUAGE_STANDARD: c11
 
 targets:
-  Henge:
+  iOSMac:
     type: application
     platform: iOS
     sources:
-      - path: Henge
+      - path: iOSMac
         excludes:
           - "Resources/**"
           - "Info.plist"
-          - "Henge.entitlements"
-          - "Henge.personal.entitlements"
+          - "iOSMac.entitlements"
+          - "iOSMac.personal.entitlements"
           - "AppIcon.icon/**"
           - "AppIcon.icon"
-      - path: Henge/Resources
+      - path: iOSMac/Resources
         buildPhase: resources
       # Icon Composer's document: the app icon, which iOS renders in Liquid Glass.
-      - path: Henge/AppIcon.icon
+      - path: iOSMac/AppIcon.icon
         type: file
         buildPhase: resources
       # The messages the app and its JIT helper exchange.
-      - path: HengeJITHelper/HengeJITMessages.swift
+      - path: IOSMacJITHelper/IOSMacJITMessages.swift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(HENGE_BUNDLE_IDENTIFIER)
-        PRODUCT_NAME: Henge
+        PRODUCT_BUNDLE_IDENTIFIER: $(IOSMAC_BUNDLE_IDENTIFIER)
+        PRODUCT_NAME: iOSMac
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
-        INFOPLIST_FILE: Henge/Info.plist
-        CODE_SIGN_ENTITLEMENTS: $(HENGE_ENTITLEMENTS)
-        SWIFT_OBJC_BRIDGING_HEADER: Henge/HengeBridge.h
+        INFOPLIST_FILE: iOSMac/Info.plist
+        CODE_SIGN_ENTITLEMENTS: $(IOSMAC_ENTITLEMENTS)
+        SWIFT_OBJC_BRIDGING_HEADER: iOSMac/IOSMacBridge.h
         TARGETED_DEVICE_FAMILY: "1,2"
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
@@ -65,9 +65,9 @@ targets:
         OTHER_LDFLAGS:
           - "$(inherited)"
           # The engine (make ios-lib) and what its network needs (scripts/fetch_deps.sh).
-          - "-lhengevm"
+          - "-liosmacvm"
           # The installer (tools/build_ios_restore.sh): libirecovery, usbmuxd, idevicerestore and their libraries.
-          - "-lhengerestore"
+          - "-liosmacrestore"
           - "-lz"
           - "-lslirp"
           - "-lglib-2.0"
@@ -76,8 +76,8 @@ targets:
           - "-liconv"
           - "-lresolv"
           - "-lcompression"
-          - "-lhengetl"
-          # Henge's AppKit is found by name at run time (objc_getClass): keep every Objective-C class it has.
+          - "-liosmactl"
+          # iOSMac's AppKit is found by name at run time (objc_getClass): keep every Objective-C class it has.
           - "-ObjC"
           - "-lbz2"
           # On-device pairing for Built-in StikJIT (from Husk's src/rppairing-ios).
@@ -104,21 +104,21 @@ targets:
           - "UniformTypeIdentifiers"
     dependencies:
       # Built-in StikJIT's debugger process. Embedded into PlugIns/.
-      - target: HengeJITHelper
+      - target: IOSMacJITHelper
     preBuildScripts:
       - name: Build the engine
         script: |
           set -e
           cd "$SRCROOT/.."
-          make ios-lib build/henge-agent.gz build/tl-samples.dmg
+          make ios-lib build/iosmac-agent.gz build/tl-samples.dmg
           ./tools/build_ios_restore.sh
         basedOnDependencyAnalysis: false
     postBuildScripts:
       - name: Bundle the Mac helper
-        # What runs inside macOS for the clipboard and shared folder (tools/henge-agent.m).
+        # What runs inside macOS for the clipboard and shared folder (tools/iosmac-agent.m).
         script: |
           set -e
-          cp "$SRCROOT/../build/henge-agent.gz" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/henge-agent.gz"
+          cp "$SRCROOT/../build/iosmac-agent.gz" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/iosmac-agent.gz"
           rm -f "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/tl-samples.dmg"
           cp -X "$SRCROOT/../build/tl-samples.dmg" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/tl-samples.dmg"
         basedOnDependencyAnalysis: false
@@ -154,18 +154,18 @@ targets:
 
   # Built-in StikJIT's debugger (Husk docs/06-built-in-jit.md): a process cannot
   # debug itself, so StikJIT runs here and attaches to the app. iOS 26 and later.
-  HengeJITHelper:
+  IOSMacJITHelper:
     type: app-extension
     platform: iOS
     deploymentTarget: "26.0"
     sources:
-      - path: HengeJITHelper
+      - path: IOSMacJITHelper
         excludes:
           - "Info.plist"
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(HENGE_BUNDLE_IDENTIFIER).JITHelper
-        INFOPLIST_FILE: HengeJITHelper/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: $(IOSMAC_BUNDLE_IDENTIFIER).JITHelper
+        INFOPLIST_FILE: IOSMacJITHelper/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         APPLICATION_EXTENSION_API_ONLY: YES
         CODE_SIGN_STYLE: Automatic

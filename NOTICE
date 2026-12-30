@@ -1,0 +1,17 @@
+iOSMac
+Copyright (C) 2026 KingAR1000 and the iOSMac contributors
+
+iOSMac is a modified version of Henge, by Leviidev and its contributors:
+https://github.com/Leviidev/Henge
+
+Henge is the work this app is built on: the arm64 emulator and its JIT, the virtual Mac's devices, the graphics
+replay, the on-device installer, the Mac apps translation layer and the first version of every screen come from it.
+iOSMac was forked from Henge at commit 86c81d0 (13 December 2026) and has been modified since 29 December 2026: it
+was renamed, given its own icon and colours, and changed as CHANGELOG.md and the git history describe.
+
+iOSMac is not made, endorsed or supported by Leviidev. Please report iOSMac's problems to iOSMac, not to Henge.
+
+iOSMac, like Henge, is free software under the GNU General Public License, version 2 or (at your option) any later
+version. It comes with no warranty. See LICENSE, CREDITS.md and docs/licensing.md.
+
+macOS, Mac, iPhone and iPad are trademarks of Apple Inc. iOSMac is not affiliated with Apple.

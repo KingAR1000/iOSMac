@@ -1,5 +1,5 @@
-#ifndef HENGEVM_VIRTIO_SND_H
-#define HENGEVM_VIRTIO_SND_H
+#ifndef IOSMACVM_VIRTIO_SND_H
+#define IOSMACVM_VIRTIO_SND_H
 
 #include <pthread.h>
 #include <stdatomic.h>

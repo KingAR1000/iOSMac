@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-/* From liukaixiang817/Henge's codex/icloud-macos15-26-27 (7fbc865), measured on Apple's ARM64_VMAPPLE
+/* From liukaixiang817/iOSMac's codex/icloud-macos15-26-27 (7fbc865), measured on Apple's ARM64_VMAPPLE
    restore kernels. The handler's instruction shape AND the kernel's exact Darwin version are both
    required, and the vmm-present key string is resolved from the code itself, so a different kernel,
    a different build of these releases, or an unrelated sysctl handler is left alone. */
@@ -52,7 +52,7 @@ int hv_legacy_vmm_process(const uint8_t *proc, size_t size, const char **name) {
 int hv_legacy_vmm_process_at(const uint8_t *proc, size_t size, size_t off, const char **name) {
     /* The processes that choose an identity route for Apple's account and cloud services. Display,
        Bluetooth, kernel and software-update callers keep the virtual machine's own answer. */
-    static const char *const names[] = {"sysctl", "henge-adi-probe", "akd", "adid",
+    static const char *const names[] = {"sysctl", "iosmac-adi-probe", "akd", "adid",
         "accountsd", "appleaccountd", "amsaccountsd", "storeaccountd", "System Settings",
         "AppleIDSettings", "AKFollowUpExtension", "AAUIFollowUpExtension",
         "AAUIFollowUpExtension_macOS", "iCloudNotificationAgent", "AppSSODaemon",
